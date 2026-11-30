@@ -1,6 +1,6 @@
 # 0006 — Failure classification, sync results, and messages as UI state
 
-**Status**: Accepted (2026-11-26). Revised the same day before `:domain` was frozen: round results are exposed as state instead of events.
+**Status**: Accepted (2026-11-26). Revised the same day before `:domain` was frozen: round results are exposed as state instead of events. Amended 2026-11-30: the network-return trigger, the Evolves from Snackbar and the delayed message, built after this ADR, now match the code.
 
 ## Context
 
@@ -14,10 +14,11 @@ A round can lose the network, hit server errors, or receive data it cannot use. 
 | Transient | After retries: `IOException` with network, 5xx, 429 | Record; continue other ids | `PartialFailure` |
 | Permanent | Other 4xx, `SerializationException`, missing required field or empty types | Log; remove the URL from the OkHttp cache; continue | No effect |
 
+- A failed local write, an unlisted exception type, or an unexpected error outside the fetches also yields `PartialFailure`; the id stays pending.
 - The result is chosen by precedence: `Offline` > `PartialFailure` > `Success`.
 - `SyncRepository.status` is a `StateFlow<SyncStatus>`: `Idle`, `Running`, or `Finished(round, result)`. A sync round is a process, so it is exposed as state: a collector that starts at any time reads the current value, and nothing depends on who subscribes first.
 - `requestSync()` sets `Running` before it returns. `HomeViewModel` is created by the first composition, which runs after `onResume` when `setContent` is called in `onCreate`, so it is created after `onStart` and cannot read the previous Activity's result as current. This premise comes from the Android lifecycle, not from our code, and is checked manually.
-- `HomeViewModel` keeps `lastShownRound`. On a `Finished` round newer than it, the ViewModel advances `lastShownRound` to that round (also for `Success`); if the result is not `Success`, it becomes the message. A newer round replaces a message that has not been shown yet, and `Success` clears it, so a stale "offline" message never appears after a successful round. Whether a message was shown is presentation state, so it stays in the ViewModel.
+- `HomeViewModel` keeps `lastShownRound`. On a `Finished` round newer than it, the ViewModel advances `lastShownRound` to that round (also for `Success`); if the result is not `Success`, it becomes the pending message. `HomeUiState.message` exposes it only once the catalog has left `Loading`, so the Snackbar never appears over the loading screen. A newer round replaces a message that has not been shown yet, and `Success` clears it, so a stale "offline" message never appears after a successful round. Whether a message was shown is presentation state, so it stays in the ViewModel.
 - `HomeUiState.message: UserMessage?` holds the Snackbar. The UI shows it, then sends `HomeIntent.MessageShown`, which clears it.
 
 ```mermaid
@@ -28,19 +29,20 @@ sequenceDiagram
   participant UI as Home screen
   SR-->>UC: Finished(round, result) (StateFlow: current value on subscribe)
   UC-->>VM: status (collected in viewModelScope)
-  VM->>VM: round > lastShownRound and not Success → state.message = UserMessage
+  VM->>VM: round > lastShownRound and not Success → pendingMessage = UserMessage
+  VM->>VM: catalog not Loading → state.message = pendingMessage
   VM-->>UI: HomeUiState (StateFlow)
   UI->>UI: show Snackbar
   Note over VM,UI: rotation before MessageShown → message is still in state → shown again
   UI->>VM: onIntent(HomeIntent.MessageShown)
-  VM->>VM: state.message = null
+  VM->>VM: pendingMessage = null
 ```
 
 - `CatalogStatus` comes from the catalog plus the sync status:
-  - `Loading`: database empty and the ViewModel has not seen any `Finished` yet.
+  - `Loading`: the catalog has not emitted yet, or it is empty and the ViewModel has not seen any `Finished`.
   - `Ready`: at least one Pokémon.
   - `Empty(offline)`: database empty and the ViewModel has seen a `Finished`; `offline` comes from the latest one and is kept while a later round runs, so the screen does not flash back to `Loading`.
-- The evolves-from link is disabled while the target has no detail, so the detail screen only opens for ids that already have data.
+- The evolves-from row stays clickable. If the target has no stored detail (its `imageUrl` is null), tapping shows a "still loading" Snackbar instead of navigating, so the detail screen only opens for ids that already have data (0008).
 
 ## Alternatives considered
 
@@ -61,4 +63,4 @@ sequenceDiagram
 - Rotation calls `onStart`, which starts a new round. While offline, each rotation therefore shows the offline Snackbar again. Accepted: that round really did find the device offline.
 - If the premise "`HomeViewModel` is created after `onStart`" ever fails (for example, if `setContent` moves), a relaunched Activity may show the previous round's Snackbar once.
 - If the screen rotates while a Snackbar is showing, the Snackbar shows again. This is intended, because it was not acknowledged.
-- While the app stays in the foreground, recovery after the network returns waits for the next foreground (backlog: listen for connectivity).
+- While the app is in the foreground, `MainActivity` listens for a validated default network. When it returns and the last round finished `Offline`, `MainViewModel` requests a new round; other results do not trigger one (0003).

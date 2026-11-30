@@ -57,7 +57,7 @@ What I didn't verify:
 
 ## 4. What did you decide not to build? Why?
 
-- Daily refresh. I designed it but didn't build it ([spec, round 4a](docs/spec.md)). Most of the code would be a Room migration rather than the request scheduling this assignment is about, and it would reopen a frozen contract. It would go in like this:
+- Daily refresh. I assumed Pokémon data doesn't change. I asked in my email before the interview, but it didn't come up in the meeting and I forgot to raise it. So I designed refresh but didn't build it ([spec, round 4a](docs/spec.md)). Building it would also be mostly a Room migration rather than the request scheduling this assignment is about, and it would reopen a frozen contract. If the data does change, it would go in like this:
   - `pendingIds()` stays the only thing that decides what to fetch. After the missing rows, it would also return detail and species rows whose `fetched_at` is 24 hours old or more.
   - 24 hours matches PokéAPI's `max-age=86400`. Anything shorter would just be answered from the OkHttp cache. After that, OkHttp revalidates with the ETag, so unchanged data comes back as a cheap 304.
   - A failed refresh isn't reported to the user. The old data stays on screen and the row stays stale until the next foreground, so `SyncResult` doesn't change.
@@ -66,12 +66,10 @@ What I didn't verify:
 - Bundled seed data. When I asked, you said the point was to see how I work with the API alone. Shipping the data inside the app would skip the part being assessed.
 - A mock server (MockWebServer). It would add a real HTTP round trip to the tests. Retries, `Retry-After`, 429 and 5xx are covered by JVM tests against fakes, JSON parsing is tested against saved responses, and Retrofit, OkHttp and JSON working together I checked by hand in the OkHttp log. On a device, a debug-only interceptor can force a failure for a given URL: it either replaces the response with an empty body or returns a status such as 503 or 429 without touching the network ([0007](docs/design/0007-tests-without-extra-libraries.md)).
 - Robolectric, Hilt and navigation testing libraries. The only extra test library is Compose UI test, for screen behavior JVM tests can't see ([0008](docs/design/0008-compose-ui-tests.md)).
+- A spacing token object. Colors, typography and corner shapes come from `MaterialTheme`, but spacing stays as inline `dp` values. Material 3 has no spacing tokens, and moving a dozen `8.dp`/`16.dp` literals into a `Dimens` object would add a lookup without making the layout easier to read.
 - A circuit breaker or a global pause on 429. Retries are per request with backoff, and a full sync is about 300 requests, at most 5 at a time.
 
-Assumptions I made without an answer:
-
-- Pokémon data doesn't change. I asked in my email before the interview, but it didn't come up in the meeting and I forgot to raise it. If it does change, only daily refresh is affected.
-- I couldn't find the unit of PokéAPI's rate limit. I capped concurrency at 5 and honor `Retry-After` up to 5 seconds.
+Another assumption I made without an answer: I couldn't find the unit of PokéAPI's rate limit. I capped concurrency at 5 and honor `Retry-After` up to 5 seconds.
 
 ## 5. What do you like least about what you shipped? If you had one more day, what would you change?
 

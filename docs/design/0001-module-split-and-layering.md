@@ -1,6 +1,6 @@
 # 0001 — Three modules with strict VM → use case → repository layering
 
-**Status**: Accepted (2026-11-26).
+**Status**: Accepted (2026-11-26). Amended 2026-11-30: repository bindings live in `:data`'s `DataModule` (decided in the H phase); the diagram, the dependency notes and the ViewModel shape now match the code.
 
 ## Context
 
@@ -12,13 +12,13 @@ The app has two screens, a local database that is the single source of truth, an
 | --- | --- | --- |
 | `:app` | Android app | Compose UI, ViewModels, Navigation, Hilt modules (including `@Provides` for use cases) |
 | `:domain` | kotlin-jvm | Models, repository interfaces, use cases, `PokemonScope`; depends only on Kotlin first-party libraries |
-| `:data` | Android library | Room, Retrofit/OkHttp, DTOs, entities, mappers, repository implementations, sync, interceptor |
+| `:data` | Android library | Room, Retrofit/OkHttp, DTOs, entities, mappers, repository implementations, sync, interceptor, and the Hilt module (`DataModule`) that binds them |
 
 ```mermaid
 flowchart LR
   subgraph app[":app"]
     UI["Activity / Compose UI"] --> VM["ViewModel"]
-    DI["Hilt modules"]
+    AppDI["UseCaseModule"]
   end
   subgraph domain[":domain"]
     UC["Use case"] --> RI["Repository interface"]
@@ -26,17 +26,20 @@ flowchart LR
   subgraph data[":data"]
     RIMPL["Repository impl / sync"] --> DB[("Room")]
     RIMPL --> NET["Retrofit / OkHttp"]
+    DataDI["DataModule"]
   end
   VM --> UC
+  AppDI -. provides .-> UC
   RIMPL -. implements .-> RI
-  DI -. "binds (only place that imports :data)" .-> RIMPL
+  DataDI -. "binds impl to interface" .-> RIMPL
+  app -. "Gradle dependency only, so Hilt can collect DataModule" .-> data
 ```
 
-- Dependency direction: `:app → :domain ← :data`. `:app` also depends on `:data`, but only Hilt modules may import `:data` types.
+- Dependency direction: `:app → :domain ← :data`. `:app` also depends on `:data`, only so Hilt can collect `DataModule`. Repository bindings live in `:data`; `:app`'s Hilt modules provide use cases and import no `:data` type. The rule is that only Hilt modules may import `:data`, and today none does.
 - Call path has no exceptions: Android component → ViewModel → use case → repository. The Activity-level sync trigger goes through an Activity-scoped `MainViewModel`.
 - Use cases have no `@Inject`; they are provided with `@Provides`, keeping `:domain` free of DI annotations.
 - Naming: `XxxDto` (`data.remote.dto`), `XxxEntity` (`data.local.entity`), `Xxx` (`domain.model`).
-- ViewModels follow a light MVI shape: one `StateFlow<UiState>` out, one `onIntent(sealed intent)` in. No MVI framework, no separate reducer.
+- `HomeViewModel` follows a light MVI shape: one `StateFlow<HomeUiState>` out, one `onIntent(HomeIntent)` in. `DetailViewModel` only exposes state, and the Activity-scoped `MainViewModel` has two plain trigger functions and no state. No MVI framework, no separate reducer.
 
 ## Alternatives considered
 
@@ -49,4 +52,4 @@ flowchart LR
 ## Consequences
 
 - Most use cases are one-line pass-throughs; the only real domain logic is `groupByType`. Accepted as the price of a single rule.
-- `:app → :data` exists for DI only; the "no `:data` imports outside Hilt modules" rule is enforced by review, not by tooling.
+- The `:app → :data` dependency carries no imports today. Nothing in the build enforces that, so it is kept by review.

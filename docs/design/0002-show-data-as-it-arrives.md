@@ -1,6 +1,6 @@
 # 0002 — Show data as it arrives; no bundled seed data
 
-**Status**: Accepted (2026-11-26).
+**Status**: Accepted (2026-11-26). Amended 2026-11-30: the Pocket height note now matches the code.
 
 ## Context
 
@@ -16,7 +16,7 @@ Show each Pokémon as soon as its detail is stored, and soften the shift:
 
 - `LazyColumn` items keyed by type name, `LazyRow` items keyed by Pokémon id, so Compose keeps the first visible item anchored.
 - New items use `animateItem`.
-- My Pocket sits outside the `LazyColumn` with a fixed height and an empty-state text, so the first capture does not push the list down. Its `LazyRow` is keyed by capture id (UUID).
+- My Pocket sits outside the `LazyColumn` and keeps the same height whether empty or not (an invisible placeholder tile sizes the empty state, so it grows with font scale), so the first capture does not push the list down. Its `LazyRow` is keyed by capture id (UUID).
 
 The interviewers confirmed on 2026-11-26 that a slight shift is acceptable and that bundled data is not wanted.
 

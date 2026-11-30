@@ -1,6 +1,6 @@
 # 0008 — Compose UI tests for screen behavior JVM tests cannot see
 
-**Status**: Accepted (2026-11-27). Amends [0007](0007-tests-without-extra-libraries.md).
+**Status**: Accepted (2026-11-27). Amends [0007](0007-tests-without-extra-libraries.md). Amended 2026-11-30: scope includes U6.
 
 ## Context
 
@@ -14,7 +14,7 @@
 `:app` adds Compose UI tests (`ui-test-junit4`, plus `ui-test-manifest` for debug), versioned by the Compose BOM. They run as instrumented tests on an emulator.
 
 - Tests pass fake UI state straight to the screen composables. No Hilt, no real repositories.
-- Scope is U1–U5 in the tech spec: the Evolves from Snackbar and its no-queue rule, the home offline Snackbar and `MessageShown`, the detail screen's state table, and that the Pokéball sends Capture without opening the detail screen.
+- Scope is U1–U6 in the tech spec: the Evolves from Snackbar and its no-queue rule, the home offline Snackbar and `MessageShown`, the detail screen's state table, the Pokéball sending Capture without opening the detail screen, and My Pocket scrolling to a new capture.
 - They run only in stages that change composables under `ui/`: `./gradlew :app:connectedDebugAndroidTest`.
 
 ## Alternatives considered

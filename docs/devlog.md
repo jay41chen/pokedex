@@ -10,7 +10,7 @@
 | 11-27 | 約 6.6h | 兩個 module 接起來，app 第一次完整跑起來；模擬器抓到 2 個 bug |
 | 11-26 | 約 2.2h | 面談、契約凍結、Phase 0，兩個 RD 平行做完核心邏輯和畫面 |
 
-## 2026-11-30（NOTES 審稿、U6、fault injection 狀態碼、sync log）
+## 2026-11-30（NOTES 審稿、U6、fault injection 狀態碼、sync log、theme 收斂）
 
 **時間**：agent 約 1.1h（到 12:30）
 
@@ -19,11 +19,12 @@
 - 補了 Pocket 捲動的 UI 測試（U6）；NOTES 第 1–6 題審完稿。
 - Judge 抓到：`assertIsDisplayed` 只要部分可見就會過，`getBoundsInRoot` 被裁切後量不出畫面外，改用 unclipped bounds。
 - 決定不修：補抓回來排在列首的寶可夢會落在畫面外，寫成 known issue。
+- 圓角和圖片佔位色收進 theme，畫面逐像素比對沒有變化；間距刻意留在各畫面裡。
 
 <details>
 <summary>細節</summary>
 
-**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒）。sync log（A）：RD-data 11:56–12:08（Do、Judge、修 low、複審；沒有各段的精確起訖）；RD-app 12:00–12:05（含等 Gradle）。模擬器手動驗證 12:10–12:13；RD-app 第一次 sync 檢查 12:25–12:28。
+**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒）。sync log（A）：RD-data 11:56–12:08（Do、Judge、修 low、複審；沒有各段的精確起訖）；RD-app 12:00–12:05（含等 Gradle）。模擬器手動驗證 12:10–12:13；RD-app 第一次 sync 檢查 12:25–12:28。PO README 截圖 12:38–12:41。RD-app theme 收斂：Do 12:44–12:53，Judge 接著跑到約 13:05（推測）。
 
 **完成**
 - NOTES 第 1–6 題審稿：PO 改措辭；使用者改第 1 題（程式碼與測試全由 Claude 寫，決定都是自己做的）、第 2–4 題補上取捨與理由。
@@ -32,6 +33,10 @@
 - sync log，tag `PokedexSync`（feat(data): add structured PokedexSync logs for sync rounds and retries `9a37f81`；`:app` 的 trigger log：feat(app): log sync triggers under PokedexSync behind the syncLog property `fb4356a`）：每輪的 start／pending／end（含取消與意外例外）、retry／giveup／exhausted、foreground／network 觸發。`:data` 71 → 83、`:app` 25 個，全過。
 - 模擬器手動驗證（`fb4356a` 的 debug build），4 步都符合預期：開 app 時 `:app` 和 `:data` 都印出 info log；對 `/pokemon/25` 注入 503 → 3 次 retry → `retry exhausted` → `PartialFailure ok=302`；拿掉 fault 回前景 → `pending detail=1` → 只重抓 25 號 → `Success ok=1`（387ms）；同步中網路恢復被略過（`action=skip status=Running`）。
 - spec 加 F1–F5、L1–L9（含 L4b、L6f）；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
+- README 加首頁截圖（docs: add English and Traditional Chinese READMEs with home screenshot `9df4ee7`）；NOTES 第 2 題和 README 的圖改成連到 ADR 0005、0001，每張圖只留一份；NOTES 第 6 題表格只留一個時間數字（`03fbf5a`）。
+- ADR 0001 的分層圖和依賴說明更正：repository binding 在 `:data` 的 `DataModule`（H 段決定），`:app` 的 Hilt module 只提供 use case，沒有 import `:data`。ViewModel 形狀也照實寫：只有 `HomeViewModel` 是 StateFlow＋`onIntent`。圖是 Phase 0 寫的，H 段之後沒跟著改，使用者看圖時發現。
+- 全部 ADR 對照程式碼掃一次（judge，opus）：13 項落差（高 2、中 5、低 6），全改，索引標 amended。高的兩項都在 0006：網路恢復補抓、Evolves from 的 Snackbar 都是 11-27 之後做的，ADR 沒跟著改。另外發現 `room-testing` 有宣告但沒有測試用到，使用者決定拿掉：RD-data 13:19–13:20 刪 `:data` 的依賴（build(data): drop unused room-testing dependency），`:data:compileDebugAndroidTestKotlin` 通過；PO 刪 version catalog 那一行。這是 Phase 0 骨架預留給 schema migration 測試的，daily refresh 沒做就用不到。
+- theme 收斂（refactor(app): move corner shapes and placeholder color into the theme `65c0444`）：`Theme.kt` 加 `Shapes(small=8dp, large=16dp)` 和 `surfaceContainerHighest=#E0E0E0`；卡片和詳細頁的圓角改用 `MaterialTheme.shapes`，屬性膠囊改 `CircleShape`；佔位圖改成 `rememberPlaceholderPainter()` 從 theme 讀顏色。4 個檔案 +35/−20。`:app` 單元測試 25/25、connected 9/9；Judge 用 Python 逐像素比對改前改後，首頁列表區和詳細頁（裁掉狀態列）都 0 差異。
 
 **AI 被推翻／Judge 擋下的**
 - U6：Judge 的 mutation「捲到 index 1」沒被抓到，因為 `assertIsDisplayed` 只要部分可見就通過。doer 第一次補測試改用 `getBoundsInRoot().left >= 0`，結果還是抓不到：被 LazyRow 裁切後的範圍 left 永遠 ≥ 0。改用 `getUnclippedBoundsInRoot()` 才抓到（量到 -112dp）。
@@ -40,6 +45,7 @@
 - A：「選哪個 logger」由 DI 加 `android.util.Log` 決定，兩個 module 的 JVM 測試都測不到，留給模擬器看 logcat。
 - PO 給的測試編號和 RD-data 實際用的撞號，改成照程式碼重新編號，`:app` 用 L7–L9。
 - PO 給手動驗證的 URL 結尾多了 `/`，fault 比對是完全相符，會對不上；RD-data 照實際請求改掉。
+- theme：Judge 沒有擋件。low 3 項：`small`／`large` 剛好等於 M3 預設值（為了寫明意圖，保留）；early return 前多 remember 一個 painter（可忽略）；3 個視覺 mutation 全部存活，因為專案沒有截圖測試，純視覺回歸測不到。
 
 **決定**
 - fault injection 的狀態碼注入掛在 application interceptor，接在 RetryInterceptor 後面，而且不呼叫 `proceed()`。理由：PokéAPI 回 `max-age=86400`，cache 命中時 network interceptor 根本不會被呼叫。
@@ -47,10 +53,11 @@
 - B 的低嚴重度 3 項（接線順序沒有測試、兩個 fake sleeper 重複約 5 行、寫 2xx 會回空 body）不處理。
 - sync log：由 Gradle property `syncLog` 控制（debug 預設開、release 預設關，`-PsyncLog=true` 可以打開 release）；OkHttp 的逐筆 log 也改由它控制。`:app` 的 low 2 項（L9 只測 Success、logger 選擇沒有自動化測試）不補。
 - devlog 改成每天一則，只當索引；細節在 commit 和 spec。
+- 顏色、字型、圓角走 theme；間距維持 inline，M3 沒有間距 token（寫進 NOTES 第 4 題）。
 - 補抓回來的 Pikachu 排在 Electric 第一個，但落在左邊畫面外。RD-app 用 `pm clear` 跑了 3 次第一次 sync（都是 `Success ok=303`，18–21 秒），每一列最左邊都是 id 最小的那隻，所以第一次 sync 不會發生，「首次 sync 也會」的推測不成立。其中 1 次垂直列表停在往下捲一點的位置，推測是同一個依 key 保持位置的機制 [待確認]。使用者決定不修，寫進 NOTES 第 5 題和 spec backlog。
 
 **下一步**
-- PO：README 截圖後 commit；更新 HANDOVER；交件前重算 NOTES 第 6 題的時間。
+- PO：交件前重算 NOTES 第 6 題和這裡的時間。
 
 </details>
 

@@ -1,6 +1,6 @@
 # 0004 — Retry transient failures in a shared OkHttp application interceptor
 
-**Status**: Accepted (2026-11-26).
+**Status**: Accepted (2026-11-26). Amended 2026-11-30: constant name and the missing Retry-After case now match the code.
 
 ## Context
 
@@ -16,7 +16,7 @@ One `OkHttpClient` is shared by Retrofit and Coil, with a retry **application** 
 | Not retried | Other 4xx |
 | Attempts | At most 4 (3 retries) |
 | Backoff | 1 s, 2 s, 4 s, each ±50% jitter |
-| 429 | Wait `Retry-After` if ≤ `MAX_RETRY_AFTER` (5 s); otherwise return the 429 immediately and let the next round retry |
+| 429 | Wait `Retry-After` if ≤ `MAX_RETRY_AFTER_SECONDS` (5 s); otherwise return the 429 immediately and let the next round retry. A missing, non-integer or negative `Retry-After` falls back to the normal backoff |
 | Before retrying | Close the previous `response` |
 | Cancellation | Check `chain.call().isCanceled()` before and after waiting |
 | Waiting | Injected `Sleeper`, so tests do not sleep |
@@ -32,7 +32,7 @@ flowchart TD
   N -- no --> GIVE(["return last response or throw"])
   N -- yes --> Q{"429?"}
   Q -- no --> B["close response (if any); wait 1 / 2 / 4 s ±50%"]
-  Q -- yes --> RA{"Retry-After ≤ MAX_RETRY_AFTER (5 s)?"}
+  Q -- yes --> RA{"Retry-After ≤ MAX_RETRY_AFTER_SECONDS (5 s)?"}
   RA -- no --> R429(["return the 429 now; next round retries"])
   RA -- yes --> W["close response; wait Retry-After"]
   B --> C2{"call canceled?"}
@@ -63,5 +63,5 @@ flowchart TD
 - When the network drops mid-round, each worker spends about 7 s retrying before sync declares `Offline`.
 - Uncached images load the placeholder about 7 s later when offline.
 - "4 attempts" counts our attempts; each may include one internal OkHttp connection retry.
-- `MAX_RETRY_AFTER = 5 s` matches our longest backoff (about 6 s with jitter) and is not based on observed PokéAPI values. It is a named constant.
+- `MAX_RETRY_AFTER_SECONDS = 5` matches our longest backoff (about 6 s with jitter) and is not based on observed PokéAPI values. It is a named constant.
 - A missing `response.close()` would only show as an OkHttp leak warning; the scripted test responder tracks body closing to catch it.

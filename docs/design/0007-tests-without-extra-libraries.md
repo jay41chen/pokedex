@@ -1,6 +1,6 @@
 # 0007 — Contract tests with fakes; no MockWebServer or Robolectric
 
-**Status**: Accepted (2026-11-26). Amended by [0008](0008-compose-ui-tests.md): `:app` adds Compose UI tests.
+**Status**: Accepted (2026-11-26). Amended by [0008](0008-compose-ui-tests.md): `:app` adds Compose UI tests. Amended 2026-11-30: the ViewModel row and the dependency list now match the code.
 
 ## Context
 
@@ -14,10 +14,10 @@ Tests should be ones that can actually fail, not ones that only assert a mock wa
 | Mappers | JVM | Pure functions |
 | Sync | JVM | `SyncStore` (in-memory fake) + `FakePokeApi` that records requested ids |
 | Interceptor | JVM | Real `OkHttpClient` + a scripted responder interceptor after the retry interceptor, with response bodies that record `close()`; fake `Sleeper` |
-| ViewModel | JVM | Fake use cases; assert on `state` |
+| ViewModel | JVM | Real use cases over fake repositories (`FakePokemonRepository`, `FakeCaptureRepository`, `FakeSyncRepository`); assert on `state` |
 | DAO / SQL | Instrumented, only when DAO or SQL changes | Room in-memory database |
 
-Test dependencies: JUnit 4, `kotlinx-coroutines-test`, `androidx.test` runner.
+Test dependencies: JUnit 4, `kotlinx-coroutines-test`, and `androidx.test` (runner, ext-junit).
 
 ```kotlin
 interface SyncStore {
