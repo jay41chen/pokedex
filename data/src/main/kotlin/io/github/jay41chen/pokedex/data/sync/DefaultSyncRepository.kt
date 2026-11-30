@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
@@ -36,23 +37,14 @@ internal class DefaultSyncRepository(
     override val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     override fun requestSync() {
-        // State machine: Idle/Finished --(requestSync, CAS)--> Running --(round ends, single writer)--> Finished.
-        // The CAS makes two simultaneous calls start only one round (spec round 4b).
-        // The round number is carried by Finished itself: next = previous Finished.round + 1 (Idle -> 0).
-        // It is read from the state the CAS replaced, so no separate counter field is needed.
-        var previousRound = 0L
-        while (true) {
-            val current = _status.value
-            if (current == SyncStatus.Running) return
-            val previous = (current as? SyncStatus.Finished)?.round ?: 0L
-            if (_status.compareAndSet(current, SyncStatus.Running)) {
-                previousRound = previous
-                break
-            }
-        }
+        // Switch to Running atomically, so two simultaneous calls start only one round (spec round 4b).
+        // Same as a synchronized read-check-write, without a lock; the lambda may run more than once, so it stays pure.
+        val before = _status.getAndUpdate { if (it == SyncStatus.Running) it else SyncStatus.Running }
+        if (before == SyncStatus.Running) return // a round is already running: ignore this call
+
+        val round = ((before as? SyncStatus.Finished)?.round ?: 0L) + 1
         // Cancellation propagates through Retrofit suspend functions to the OkHttp call (spec round 4b).
         // The application scope is only cancelled when the process ends; not handled separately.
-        val round = previousRound + 1
         scope.launch {
             val mark = MonotonicTimeSource.Monotonic.markNow()
             val state = RoundState()
