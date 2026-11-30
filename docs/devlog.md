@@ -35,7 +35,8 @@
 - spec 加 F1–F5、L1–L9（含 L4b、L6f）；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
 - README 加首頁截圖（docs: add English and Traditional Chinese READMEs with home screenshot `9df4ee7`）；NOTES 第 2 題和 README 的圖改成連到 ADR 0005、0001，每張圖只留一份；NOTES 第 6 題表格只留一個時間數字（`03fbf5a`）。
 - ADR 0001 的分層圖和依賴說明更正：repository binding 在 `:data` 的 `DataModule`（H 段決定），`:app` 的 Hilt module 只提供 use case，沒有 import `:data`。ViewModel 形狀也照實寫：只有 `HomeViewModel` 是 StateFlow＋`onIntent`。圖是 Phase 0 寫的，H 段之後沒跟著改，使用者看圖時發現。
-- 全部 ADR 對照程式碼掃一次（judge，opus）：13 項落差（高 2、中 5、低 6），全改，索引標 amended。高的兩項都在 0006：網路恢復補抓、Evolves from 的 Snackbar 都是 11-27 之後做的，ADR 沒跟著改。另外發現 `room-testing` 有宣告但沒有測試用到，使用者決定拿掉：RD-data 13:19–13:20 刪 `:data` 的依賴（build(data): drop unused room-testing dependency），`:data:compileDebugAndroidTestKotlin` 通過；PO 刪 version catalog 那一行。這是 Phase 0 骨架預留給 schema migration 測試的，daily refresh 沒做就用不到。
+- 全部 ADR 對照程式碼掃一次（judge，opus）：13 項落差（高 2、中 5、低 6），全改，索引標 amended。高的兩項都在 0006：網路恢復補抓、Evolves from 的 Snackbar 都是 11-27 之後做的，ADR 沒跟著改。另外發現 `room-testing` 有宣告但沒有測試用到，使用者決定拿掉：RD-data 13:19–13:20 刪 `:data` 的依賴（build(data): drop unused room-testing dependency `63122d3`），`:data:compileDebugAndroidTestKotlin` 通過；PO 刪 version catalog 那一行。這是 Phase 0 骨架預留給 schema migration 測試的，daily refresh 沒做就用不到。
+- 並發限制只留一層（refactor(data): extract WorkerPool and lift OkHttp's per-host cap `5a69675`）：使用者看 code 時問「OkHttp 已經有 per-host 上限，為什麼還要 Channel＋worker」。查證：OkHttp `maxRequestsPerHost` 預設也是 5，兩層同時在限制，調高 `WORKER_COUNT` 會悄悄沒效果。比較過「sync 負責」「OkHttp 負責」「只加註解」，使用者選折衷：Channel＋worker 原封不動抽成 `WorkerPool`，KDoc 寫明為什麼 sync 要自己限制；OkHttp 的 per-host 上限拉高到和總上限一樣，讓 `WorkerPool` 成為唯一的限制。RD-data 13:59–14:05（doer sonnet 約 2.7 分、judge opus 約 2.7 分），新增 W1–W5，`:data` 83 → 88 全過，`compileReleaseKotlin` 通過。Judge 的 4 項 low 使用者決定全改（14:37–14:38，doer haiku）：KDoc 刪掉沒有依據的半句（「OkHttp 預設值可能隨版本改變」）而不是標 [待確認]；註解補上 Coil 共用 client、圖片 host 上限也一起拉高；`require(size > 0)` 加 W6；長註解換行。`:data` 89 全過。
 - theme 收斂（refactor(app): move corner shapes and placeholder color into the theme `65c0444`）：`Theme.kt` 加 `Shapes(small=8dp, large=16dp)` 和 `surfaceContainerHighest=#E0E0E0`；卡片和詳細頁的圓角改用 `MaterialTheme.shapes`，屬性膠囊改 `CircleShape`；佔位圖改成 `rememberPlaceholderPainter()` 從 theme 讀顏色。4 個檔案 +35/−20。`:app` 單元測試 25/25、connected 9/9；Judge 用 Python 逐像素比對改前改後，首頁列表區和詳細頁（裁掉狀態列）都 0 差異。
 
 **AI 被推翻／Judge 擋下的**
@@ -45,6 +46,7 @@
 - A：「選哪個 logger」由 DI 加 `android.util.Log` 決定，兩個 module 的 JVM 測試都測不到，留給模擬器看 logcat。
 - PO 給的測試編號和 RD-data 實際用的撞號，改成照程式碼重新編號，`:app` 用 L7–L9。
 - PO 給手動驗證的 URL 結尾多了 `/`，fault 比對是完全相符，會對不上；RD-data 照實際請求改掉。
+- WorkerPool：Judge 判定通過，6 個 mutation 全部被抓到（worker 數改 1 或 size+1、拿掉 `close()` 由 5 秒 timeout 抓到、per-host 上限改 4、species 排到 detail 前、吞掉例外）。doer 多改兩處，Judge 認為無害：companion object 從 private 改 internal（W5 要讀 `WORKER_COUNT`）、`jobs` 明確寫成 `List<Job>`。
 - theme：Judge 沒有擋件。low 3 項：`small`／`large` 剛好等於 M3 預設值（為了寫明意圖，保留）；early return 前多 remember 一個 painter（可忽略）；3 個視覺 mutation 全部存活，因為專案沒有截圖測試，純視覺回歸測不到。
 
 **決定**

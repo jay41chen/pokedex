@@ -21,6 +21,8 @@ A round can lose the network, hit server errors, or receive data it cannot use. 
 - `HomeViewModel` keeps `lastShownRound`. On a `Finished` round newer than it, the ViewModel advances `lastShownRound` to that round (also for `Success`); if the result is not `Success`, it becomes the pending message. `HomeUiState.message` exposes it only once the catalog has left `Loading`, so the Snackbar never appears over the loading screen. A newer round replaces a message that has not been shown yet, and `Success` clears it, so a stale "offline" message never appears after a successful round. Whether a message was shown is presentation state, so it stays in the ViewModel.
 - `HomeUiState.message: UserMessage?` holds the Snackbar. The UI shows it, then sends `HomeIntent.MessageShown`, which clears it.
 
+The diagram picks up where the round in 0003 ends: `Finished(round, result)` flows back up to the home screen.
+
 ```mermaid
 sequenceDiagram
   participant SR as SyncRepository.status

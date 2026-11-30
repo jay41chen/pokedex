@@ -1,6 +1,6 @@
 # 0003 — Sync fills what is missing and resumes by skipping completed work
 
-**Status**: Accepted (2026-11-26). Amended 2026-11-30: added the network-return trigger, built after this ADR.
+**Status**: Accepted (2026-11-26). Amended 2026-11-30: added the network-return trigger, built after this ADR, and the `WorkerPool` note.
 
 ## Context
 
@@ -14,7 +14,7 @@ The data is treated as static (Gen 1 does not change); the interviewers did not 
 
 - **Fill-missing semantics.** A detail row in `pokemon_detail` means that detail is done; a row in `pokemon_species` means that species is done. Detail and its types are written in one transaction, so "row exists" is reliable.
 - **One decision point.** `pendingIds(): PendingWork(needList, detailIds, speciesIds)` is the only place that decides what to fetch. Nothing else checks row existence. `detailIds` and `speciesIds` are ids in `pokemon` without a detail or species row, so when `needList` is true they are empty: sync fetches and writes the list, then calls `pendingIds()` again.
-- **Resume = skip completed ids**, not a cursor. Ids are queued ascending (details first, then species) and processed by 5 workers.
+- **Resume = skip completed ids**, not a cursor. Ids are queued ascending (details first, then species) and processed by 5 workers. The queue and workers live in `WorkerPool`, which is the only concurrency limit toward PokéAPI: the OkHttp client raises its per-host cap (default 5) so it does not limit a second time. `WorkerPool`'s KDoc explains why sync keeps its own limit.
 - **Trigger** on every `MainActivity.onStart` (`MainViewModel.onAppForegrounded` → `RequestSync`), and also when a validated network returns while the app is in the foreground and the last round finished `Offline` (`MainViewModel.onNetworkAvailable`). When everything is stored, a round makes zero requests.
 - Rounds run in an application-scoped coroutine; only one round runs at a time; a call while a round is running is ignored.
 - Before a round, `ConnectivityChecker.isOnline()`; offline ends the round immediately with `Offline`.

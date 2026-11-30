@@ -378,7 +378,7 @@ suspend fun pendingIds(): PendingWork   // 「哪些要抓」的唯一判斷點
 1. `requestSync()`：已有一輪在跑就忽略；否則先把 `status` 設為 `Running`（同步完成，回傳前），再在 application scope 啟動一輪。「檢查是否在跑」與「設為 Running」必須是一個原子操作（`MutableStateFlow.compareAndSet` 或等效），兩個呼叫同時進來也只會啟動一輪。
 2. `ConnectivityChecker.isOnline()` 為 false → `status = Finished(round, Offline)`，結束。
 3. `pendingIds()`；`needList` 時先抓 list 並寫入，再重算一次。
-4. 佇列：先 `detailIds`、再 `speciesIds`，各自依 id 升冪；5 個 worker 取 id → 抓 → 轉換 → transaction 寫入。
+4. 佇列：先 `detailIds`、再 `speciesIds`，各自依 id 升冪；5 個 worker 取 id → 抓 → 轉換 → transaction 寫入。（2026-11-30：佇列與 worker 抽成 `WorkerPool`；OkHttp 的 per-host 上限拉高到和總上限一樣，並發只由 `WORKER_COUNT` 決定。）
 5. 全部做完後 `status = Finished(round, result)`，result 優先序 `Offline` > `PartialFailure` > `Success`。
 
 | 失敗類型 | 判斷 | 處理 |
@@ -464,6 +464,12 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | S4 | sync | JVM fake | id 7 回 404 | `Success`，其他都寫入 |
 | S5 | sync | JVM fake | 連續呼叫兩次 `requestSync()` | list 只被請求一次；結束後 `round == 1` |
 | S6 | sync | JVM fake | 呼叫 `requestSync()` 後立刻讀 `status`（不推進 dispatcher） | 已是 `Running`；該輪結束後是 `Finished(1, …)`，再跑一輪是 `Finished(2, …)` |
+| W1 | sync worker pool | JVM | `WorkerPool(size)` 跑超過 size 個會暫停的項目 | 同時進行數不超過 size，而且會達到 size |
+| W2 | sync worker pool | JVM | 依序給一串項目 | 依清單順序開始 |
+| W3 | sync worker pool | JVM | 一般清單；空清單 | 每項只處理一次；空清單直接返回 |
+| W4 | sync worker pool | JVM | 其中一個 block 丟例外 | 其他被取消，例外傳出 |
+| W5 | sync worker pool | JVM | `syncDispatcher()` | `maxRequestsPerHost >= WORKER_COUNT`：OkHttp 不會再限制一次 |
+| W6 | sync worker pool | JVM | `WorkerPool(0)` | 丟 `IllegalArgumentException` |
 | ★I1 | interceptor | JVM | 腳本回 503、503、200 | 成功，3 次請求，`Sleeper` 記錄落在 1、2 秒抖動範圍，前兩個 body 都已 close |
 | I2 | interceptor | JVM | 連續 4 次 503 | 回傳 503，4 次請求 |
 | I3 | interceptor | JVM | 404 | 1 次請求 |
