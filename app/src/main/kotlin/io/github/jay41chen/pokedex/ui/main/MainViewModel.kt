@@ -6,14 +6,19 @@ import io.github.jay41chen.pokedex.domain.model.SyncResult
 import io.github.jay41chen.pokedex.domain.model.SyncStatus
 import io.github.jay41chen.pokedex.domain.usecase.ObserveSyncStatus
 import io.github.jay41chen.pokedex.domain.usecase.RequestSync
+import io.github.jay41chen.pokedex.logging.AppLogger
 import javax.inject.Inject
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val requestSync: RequestSync,
     private val observeSyncStatus: ObserveSyncStatus,
+    private val logger: AppLogger,
 ) : ViewModel() {
-    fun onAppForegrounded() = requestSync()
+    fun onAppForegrounded() {
+        logger.info { "trigger=foreground" }
+        requestSync()
+    }
 
     /**
      * 只有上一輪是 Offline 才重抓：註冊 callback 當下會立即回報一次，無條件觸發會在回前景時多跑一輪，
@@ -21,6 +26,11 @@ class MainViewModel @Inject constructor(
      */
     fun onNetworkAvailable() {
         val status = observeSyncStatus().value
-        if (status is SyncStatus.Finished && status.result == SyncResult.Offline) requestSync()
+        if (status is SyncStatus.Finished && status.result == SyncResult.Offline) {
+            logger.info { "trigger=network action=sync" }
+            requestSync()
+        } else {
+            logger.info { "trigger=network action=skip status=$status" }
+        }
     }
 }

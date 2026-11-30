@@ -22,10 +22,15 @@ android {
     }
 
     buildTypes {
+        // -PsyncLog=true|false 控制 sync 詳細 log（tag PokedexSync），預設只有 debug 開，和 :data 一致
+        debug {
+            buildConfigField("boolean", "SYNC_LOG", providers.gradleProperty("syncLog").getOrElse("true").toBoolean().toString())
+        }
         release {
             optimization {
                 enable = false
             }
+            buildConfigField("boolean", "SYNC_LOG", providers.gradleProperty("syncLog").getOrElse("false").toBoolean().toString())
         }
     }
     compileOptions {
@@ -33,6 +38,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }
