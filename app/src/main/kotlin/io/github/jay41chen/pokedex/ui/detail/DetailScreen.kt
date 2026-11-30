@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,7 +45,7 @@ import io.github.jay41chen.pokedex.domain.model.PokemonDetail
 import io.github.jay41chen.pokedex.domain.model.PokemonId
 import io.github.jay41chen.pokedex.domain.model.Species
 import io.github.jay41chen.pokedex.domain.model.TypeName
-import io.github.jay41chen.pokedex.ui.component.PlaceholderPainter
+import io.github.jay41chen.pokedex.ui.component.rememberPlaceholderPainter
 import io.github.jay41chen.pokedex.ui.theme.PokedexTheme
 import kotlinx.coroutines.launch
 
@@ -125,6 +125,7 @@ private fun DetailContent(
 ) {
     val card = detail.card
     val species = detail.species
+    val placeholder = rememberPlaceholderPainter()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // 寬度 45% 對應 mock 比例；高度 40% 讓橫向時名稱與 type chips 留在第一屏；
         // 上限 240dp 避免平板過大。BoxWithConstraints 在 verticalScroll 外層，maxHeight 是有限值
@@ -139,13 +140,13 @@ private fun DetailContent(
             AsyncImage(
                 model = card.imageUrl,
                 contentDescription = card.name,
-                placeholder = PlaceholderPainter,
-                error = PlaceholderPainter,
-                fallback = PlaceholderPainter,
+                placeholder = placeholder,
+                error = placeholder,
+                fallback = placeholder,
                 modifier = Modifier
                     .size(imageSize)
                     .align(Alignment.CenterHorizontally)
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(MaterialTheme.shapes.large),
             )
             Text(
                 text = card.name,
@@ -172,7 +173,7 @@ private fun DetailContent(
 @Composable
 private fun TypeChip(type: TypeName) {
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
@@ -198,6 +199,7 @@ private fun EvolvesFromSection(
     onNotReady: () -> Unit,
 ) {
     val evolvesFrom = species?.evolvesFrom
+    val placeholder = rememberPlaceholderPainter()
     // 已有 species 但沒有前一階段：整個區塊（含標題）不顯示
     if (species != null && evolvesFrom == null) return
     val title: @Composable () -> Unit = {
@@ -234,12 +236,12 @@ private fun EvolvesFromSection(
                 model = evolvesFrom.imageUrl,
                 // 裝飾圖：旁邊已有名稱 Text，避免 TalkBack 重複唸名字
                 contentDescription = null,
-                placeholder = PlaceholderPainter,
-                error = PlaceholderPainter,
-                fallback = PlaceholderPainter,
+                placeholder = placeholder,
+                error = placeholder,
+                fallback = placeholder,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(MaterialTheme.shapes.small),
             )
         }
     }

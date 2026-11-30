@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,11 +52,12 @@ fun PokemonTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val placeholder = rememberPlaceholderPainter()
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MaterialTheme.shapes.small)
                 .clickable(onClick = onClick)
                 .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -65,13 +65,13 @@ fun PokemonTile(
             AsyncImage(
                 model = card.imageUrl,
                 contentDescription = card.name,
-                placeholder = PlaceholderPainter,
-                error = PlaceholderPainter,
-                fallback = PlaceholderPainter,
+                placeholder = placeholder,
+                error = placeholder,
+                fallback = placeholder,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(MaterialTheme.shapes.small),
             )
             Text(
                 text = card.name,
