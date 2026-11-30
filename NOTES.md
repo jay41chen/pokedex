@@ -94,7 +94,7 @@ What I didn't verify:
   - The schema goes from version 1 to 2 with an `AutoMigration`. Destructive migration is out because it would wipe the user's captures.
 - A manual retry button. Coming back to the foreground already retries.
 - Bundled seed data. When I asked, you said the point was to see how I work with the API alone. Shipping the data inside the app would skip the part being assessed.
-- A mock server (MockWebServer). It would add a real HTTP round trip to the tests. Retries, `Retry-After`, 429 and 5xx are covered by JVM tests against fakes, JSON parsing is tested against saved responses, and Retrofit, OkHttp and JSON working together I checked by hand in the OkHttp log. On a device, a debug-only interceptor can replace a response with an empty body to force a failure ([0007](docs/design/0007-tests-without-extra-libraries.md)).
+- A mock server (MockWebServer). It would add a real HTTP round trip to the tests. Retries, `Retry-After`, 429 and 5xx are covered by JVM tests against fakes, JSON parsing is tested against saved responses, and Retrofit, OkHttp and JSON working together I checked by hand in the OkHttp log. On a device, a debug-only interceptor can force a failure for a given URL: it either replaces the response with an empty body or returns a status such as 503 or 429 without touching the network ([0007](docs/design/0007-tests-without-extra-libraries.md)).
 - Robolectric, Hilt and navigation testing libraries. The only extra test library is Compose UI test, for screen behavior JVM tests can't see ([0008](docs/design/0008-compose-ui-tests.md)).
 - A circuit breaker or a global pause on 429. Retries are per request with backoff, and a full sync is about 300 requests, at most 5 at a time.
 

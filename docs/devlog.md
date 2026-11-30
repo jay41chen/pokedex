@@ -1,45 +1,49 @@
 # Devlog
 
-## 2026-11-30（sync log 與 fault injection 定範圍）
+## 2026-11-30（NOTES 審稿、U6、fault injection 狀態碼、sync log）
 
-**做了什麼**
-- 使用者和 RD-data 談定範圍，分兩次放行，先 B 後 A；PO 已向使用者本人確認。
-  - B（fault injection 最小版）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:retry-after 秒數]]`；有狀態碼的行每次都回該狀態碼，不做計數器和組合劇本（使用者決定）。狀態碼注入改掛 application interceptor，放在 RetryInterceptor 之後、不呼叫 `proceed()`，原因是 network interceptor 在 cache 命中時不會被呼叫。只寫 URL 的行照舊換 body。release 不變。
-  - A（sync log）：tag 統一為 `PokedexSync`；`DataLogger.info { }`，DI 依 `BuildConfig.SYNC_LOG` 選實作，值來自 Gradle property `syncLog`（debug 預設開、release 預設關）；每輪印 start／end（end 放 finally）與 retry，retry 不帶 round 編號（OkHttp 層不知道自己屬於哪一輪）。`:app` 的 trigger log 之後轉給 RD-app。
-- PO：spec 測試清單加 F1–F5（B）。L 系列等 A 放行時再加。使用者已放行 B，RD-data 進行中。
+**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒），11:56 commit。A（sync log）進行中。
 
-## 2026-11-30（U6：Pocket 捲動 UI 測試）
+**完成**
+- NOTES 第 1–6 題審稿：PO 改措辭；使用者改第 1 題（程式碼與測試全由 Claude 寫，決定都是自己做的）、第 2–4 題補上取捨與理由。
+- Pocket 捲動 UI 測試 U6a、U6b（test(app): add Compose UI tests U6a-U6b for scrolling Pocket back to the newest card `394fd61`），正式程式碼沒改。
+- debug 的 fault injection 可以回 HTTP 狀態碼（feat(data): let debug fault injection return HTTP status codes `6f258bc`）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:Retry-After 秒數]]`，release 不變；`:data` 單元測試 59 → 71。
+- spec 加 F1–F5、L1–L9；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
 
-**時間**：RD-app 11:32–11:46（含補 low 與複審）。
+**AI 被推翻／Judge 擋下的**
+- U6：Judge 的 mutation「捲到 index 1」沒被抓到，因為 `assertIsDisplayed` 只要部分可見就通過。doer 第一次補測試改用 `getBoundsInRoot().left >= 0`，結果還是抓不到：被 LazyRow 裁切後的範圍 left 永遠 ≥ 0。改用 `getUnclippedBoundsInRoot()` 才抓到（量到 -112dp）。
+- B：Do 沒有編譯 release，由 Judge 補跑 `compileReleaseKotlin`。
 
-**做了什麼**
-- PO：spec 測試清單在 U5 後面加 U6a（新卡進來時捲到最前面、`onScrolledToNewest` 呼叫一次）和 U6b（釋放時不捲動、不呼叫 callback）。
-- RD-app（test(app): add Compose UI tests U6a-U6b for scrolling Pocket back to the newest card `394fd61`）：只新增 `PocketSectionTest.kt`，正式程式碼沒改。
-  - AI 產出（doer，sonnet）：用 `mutableStateOf` 替換 pocket 和旗標；用 `hasScrollAction()` 找 LazyRow，沒有加 testTag。基準 2/2 通過。doer 的 3 個 mutation 都被抓到：拿掉 `animateScrollToItem(0)`（U6a 紅）、不看旗標（U6a、U6b 都紅）、不呼叫 `onScrolledToNewest`（U6a 紅）。
-  - Judge 首審（opus）：通過，沒有高、中嚴重度問題。Judge 自己加的 mutation 有兩個沒抓到：
-    - 改成捲到 index 1：新卡還露出 8dp，而 `assertIsDisplayed` 只要部分可見就會通過。
-    - `LaunchedEffect` 改成依 `pocket.size` 觸發：spec 的情境本來就分不出來，不算缺口。
-    - 旗標是 false 時也呼叫 callback：抓到。
-    - 低嚴重度 2 項：U6a 沒驗證真的捲回最前面；前提「Mon1 在畫面外」沒有 assert。
-  - 人決定：兩個 low 都補。
-  - 補 low 第一次（doer，haiku）：用 `getBoundsInRoot().left >= 0`，mutation 還是沒抓到，doer 照規則停下回報。原因是 `getBoundsInRoot` 回傳的是被 LazyRow 裁切後的範圍，left 永遠 ≥ 0。人同意改用 `getUnclippedBoundsInRoot()`，改完 mutation 抓到（量到 -112.0.dp）。
-  - Judge 複審（opus）：兩項都已修正，通過。也確認 `assertIsNotDisplayed` 在節點不存在時同樣會通過。
-- PO：NOTES 第 5 題把「Pocket 捲回新 capture」從手動檢查移到 UI 測試涵蓋（U1–U6），第 6 題的近期追加加上 U6。連點兩次 capture 時捲動可能漏掉的 race（推測，讀 `PocketSection.kt` 得出）沒有測試覆蓋，NOTES 不寫成已修。
+**決定**
+- fault injection 的狀態碼注入掛在 application interceptor，接在 RetryInterceptor 後面，而且不呼叫 `proceed()`。理由：PokéAPI 回 `max-age=86400`，cache 命中時 network interceptor 根本不會被呼叫。
+- 有狀態碼的行每次都回同一個狀態碼，不做計數器和組合劇本（使用者決定）。
+- B 的低嚴重度 3 項（接線順序沒有測試、兩個 fake sleeper 重複約 5 行、寫 2xx 會回空 body）不處理，使用者直接 commit。
+- sync log（A）：tag 統一為 `PokedexSync`，由 Gradle property `syncLog` 控制（debug 預設開、release 預設關）；每輪記 start、end（放在 `finally`）與 retry。`:app` 的 trigger log 交給 RD-app。
+- devlog 改成每天一則，只當索引；細節在 commit 和 spec。
 
-**待辦**
-- sync 結構化 log（`PokedexSync`）和 fault injection 支援狀態碼：背景已交給 RD-data，由使用者直接和 RD-data 討論範圍，尚未放行。範圍定案後 PO 更新 spec 測試清單和 NOTES 第 4 題，`:app` 的部分再轉給 RD-app。
-
-## 2026-11-30（NOTES 審稿）
-
-**做了什麼**
-- PO 改寫 NOTES 第 1–6 題的措辭，事實與數字不變：拿掉粗體小標和對仗句型，改成完整句子。
-- 使用者改的內容：
-  - 第 1 題：「Nearly all of it」改成「Claude wrote all of the code and tests. The decisions were mine.」；使用者確認沒有手寫程式碼，決定都由使用者做；補一句文件（含 NOTES）由 Claude 起草、使用者審過。
-  - 第 2 題：補上 type 自成一張表的原因（一隻有 1–2 個 type，首頁依 type 分組）。
-  - 第 3 題：開頭改成先說「壞了畫面看不出來」；「沒驗證」兩項補上取捨（transaction 中途 kill 手動做不到、強做主要在測 SQLite；背景 `UnknownHostException` 只是原因未確認，行為不受影響）。
-  - 第 4 題：MockWebServer 獨立一條並寫出理由（ADR 0007）；seed data 的理由改成面試方要看「只用 API 怎麼做」（「輕微跳動可接受」也有說，spec 不改）；資料是否靜態改成「email 有問，會議上忘了提」。
+**下一步**
+- RD-data：A 的 Do 與 Judge（Gradle 已排給它）。
+- RD-app：A 的 `:app` 部分（trigger log），等使用者放行。
+- PO：A 做完後更新 NOTES 第 4 題的 log 描述；README 截圖後 commit；更新 HANDOVER。
 
 ## 2026-11-27（repository、`:data` Hilt binding、Hilt＋Navigation 整合）
+
+**花了多久**：09:35–23:23，中間有中斷；各階段的起訖時間見下方細節。
+
+**完成**
+- `:data`：repository 與 R1–R7（`d0efd71`）、Hilt binding 與 logging（`088c5f2`）、debug fault injection（`a161339`）、描述保留換行（`38abb5b`）。
+- `:app`：Hilt＋Navigation 整合（`ae2d86b`）、對齊 mock（`020e435`、`ad17d87`）、寫入失敗改成記 log（`2ddb17f`）、U1–U5 Compose UI 測試（`3d02707`）、停在 app 內網路恢復時補抓（`2ac096c`）、Snackbar 等列表出來才顯示（`2208225`）。
+- 手動驗證：kill 後續抓、全部抓完再開不發請求、首次開 app 在飛航模式、cache eviction、上方插入新 type 列不跳動，都通過。
+
+**AI 被推翻／Judge 擋下的**
+- AI 憑印象假設函式庫行為、沒有先驗證，兩次都被 Judge 的 mutation 抓出：`fullBindingGraphValidation` 其實不抓缺少的 provider；OkHttp `Cache.delete()` 之後不會丟例外。
+- 模擬器驗證抓到兩個測試抓不到的 bug：連點返回會把畫面變全白；冷啟動時先閃一下「暫時無法載入資料」。
+- AI 只查了一個 mapper 就下結論，漏看 `DomainMappers` 早已在處理換行，PO 抓到。
+- 截圖沒拍到 Snackbar 就被當成 bug；逐格看錄影才確認有出現。AI 接受了「1fps 剛好漏掉」的解釋，PO 拿 4 秒的 duration 對照才發現算不通。
+
+**人決定的**：寫入失敗只記 log；點還沒載入的 Evolves from 跳 Snackbar；每日更新（B）只寫設計、不實作；超出預算也把網路恢復補抓和效能量測做完；停止在模擬器上追效能。完整清單見下方「決定」。
+
+### 細節
 
 **時間**：RD-app Hilt＋Navigation 整合 10:34–12:16（含模擬器驗證與修正輪）。RD-data R 段 09:35–09:47（Do 寫檔約 3 分鐘），修正輪 09:50–09:57。RD-data H 段 10:1x–10:2x，H2b 修正 10:24–10:27。
 
@@ -192,6 +196,21 @@
 - PO：模擬器排隊 rd-app 先、rd-data 後；人審完 NOTES 後和 devlog、spec 一起 commit；README 截圖後 commit；更新 HANDOVER。
 
 ## 2026-11-26（一面、範圍議定、契約凍結）
+
+**花了多久**：面談前的設計約 4.9h（11/18–11/24），面談後五輪契約約 1.6h，Phase 0 加上 RD 平行實作約 3.5h（17:40–21:26）。算法和限制見下方「時間分配」。
+
+**完成**
+- 第一次技術面談，議定範圍；五輪模組契約全部凍結；ADR 0001–0007。
+- Phase 0：三 module 骨架與整個 `:domain`。
+- RD-data：mapper、DB 與 `SyncStore`、retry interceptor、sync。RD-app：三個 VM、首頁與詳細頁 UI、theme。★ 的 10 個測試全過。
+
+**AI 被推翻／Judge 擋下的**
+- 我推翻了 AI 的 11 個提議，例如：預先建好 type 列（沒有 detail 就不知道有哪些 type）、重試只做在 sync 裡（圖片也需要重試）、中斷後整輪重來（第一次開 app 沒有 cache）。完整清單見下方「AI 協作紀錄」。
+- Judge 抓到契約本身的問題：sync 結果用 `SharedFlow(replay = 0)` 發送，離線冷啟動時會在 VM 建立前遺失。AI 先提 `replay = 1`，我認為只是 workaround；最後改成 `StateFlow` 狀態，「顯示過了沒」留在 VM。
+
+**人決定的**：見 ADR 0001–0007。
+
+### 細節
 
 **時間**：Phase 0a：18:04–18:09（Do 約 3 分鐘、Judge 約 1.5 分鐘）。Phase 0b：18:12–18:36（含契約修訂與兩輪 Judge）。
 

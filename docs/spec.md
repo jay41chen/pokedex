@@ -11,7 +11,7 @@
 | 首頁：固定在頂端的 My Pocket、依 type 分組的列表 | 內建資料（seed） |
 | 詳細頁 | 每日更新（B，backlog） |
 | 捕捉／釋放 | 手動重試按鈕 |
-| sync：補缺、中斷後續抓、回前景觸發、停在 app 內網路恢復補抓（2026-11-27 追加） | |
+| sync：補缺、中斷後續抓、回前景觸發、停在 app 內網路恢復補抓 | |
 | 重試 interceptor、離線與部分失敗提示 | 151 以外的寶可夢 |
 | contract test 與 NOTES.md | 捕捉機率 |
 | Bonus：Evolves from 可點 |  |
@@ -26,7 +26,7 @@
 - 檢查點一：契約凍結，2026-11-26 已完成。
 - 檢查點二：第 3 天結束時，★ 測試全部通過。
 - 砍單順序：排版與動畫 → Bonus。contract test 與 NOTES 不砍。
-- 每次 Do／Judge 後寫一則 devlog：起訖時間、AI 產出什麼、Judge 抓到什麼、人改了什麼。NOTES 第 1、3、6 題靠這份紀錄。
+- 每天寫一則 devlog：花了多久、完成什麼、AI 被推翻或 Judge 擋下什麼、人決定了什麼。NOTES 第 1、3、6 題靠這份紀錄。
 
 ## 需求與決議
 
@@ -46,7 +46,7 @@
 | 只用三支 API | 不打 `/type`，不寫死 type 清單 | — |
 | 善待 PokéAPI | 並發 5、最多 4 次嘗試含退避、`Retry-After` 上限 5 秒 | I1–I4 |
 | 響應式排版、動畫、大資料量效能 | 做；時間不夠時第一個砍，NOTES 交代 | 手動 |
-| Bonus：Evolves from 可點 | 前一階段還沒有 detail 時點了不導頁，跳 Snackbar 提示（2026-11-27 從 backlog 拉進來） | 手動 |
+| Bonus：Evolves from 可點 | 前一階段還沒有 detail 時點了不導頁，跳 Snackbar 提示 | 手動 |
 
 email Q3（資料是否靜態）會議未明確答覆；採靜態假設（補缺語意），並在 NOTES 註明。
 
@@ -108,9 +108,9 @@ email Q3（資料是否靜態）會議未明確答覆；採靜態假設（補缺
 1. `MainActivity.onStart` → `MainViewModel.onAppForegrounded()` → `RequestSync` → `SyncRepository.requestSync()`。
 2. 一輪在 application scope 執行，同時只有一輪；「哪些要抓」只由 `pendingIds()` 決定。
 3. 狀態經 `SyncRepository.status` → `ObserveSyncStatus` → `HomeViewModel`，推導出 `catalog` 狀態與 `message`。
-4. 停在 app 內網路恢復（2026-11-27 追加，只動 `:app`）：`MainActivity.onStart` 用 `registerDefaultNetworkCallback` 註冊、`onStop` 取消；`onCapabilitiesChanged` 帶 `NET_CAPABILITY_VALIDATED` 時呼叫 `MainViewModel.onNetworkAvailable()`。`MainViewModel` 訂閱 `ObserveSyncStatus`，只有上一輪是 `Finished(_, Offline)` 才 `requestSync()`。理由：註冊當下 callback 會立即回報一次，若無條件觸發，回前景會多跑一輪；`Success` 也會蓋掉還沒顯示的 `PartialFailure`。Manifest 加 `ACCESS_NETWORK_STATE`（一般權限，不用跟使用者要）。
+4. 停在 app 內網路恢復（只動 `:app`）：`MainActivity.onStart` 用 `registerDefaultNetworkCallback` 註冊、`onStop` 取消；`onCapabilitiesChanged` 帶 `NET_CAPABILITY_VALIDATED` 時呼叫 `MainViewModel.onNetworkAvailable()`。`MainViewModel` 訂閱 `ObserveSyncStatus`，只有上一輪是 `Finished(_, Offline)` 才 `requestSync()`。理由：註冊當下 callback 會立即回報一次，若無條件觸發，回前景會多跑一輪；`Success` 也會蓋掉還沒顯示的 `PartialFailure`。Manifest 加 `ACCESS_NETWORK_STATE`（一般權限，不用跟使用者要）。
 
-之後加 B（每日更新）只改 `pendingIds()` 的選取條件、加 `fetched_at` 與冷卻，「哪些要抓只由 `pendingIds()` 判斷」不變；設計見第 4a 輪「B 的設計」。原估 B 約 1h；2026-11-27 rd-data 重估約 2.5–3h，差在 migration 測試與「重抓失敗不計入結果」。
+之後加 B（每日更新）只改 `pendingIds()` 的選取條件、加 `fetched_at` 與冷卻，「哪些要抓只由 `pendingIds()` 判斷」不變；設計見第 4a 輪「B 的設計」。估約 2.5–3h，主要在 migration 測試與「重抓失敗不計入結果」。
 
 ## 畫面
 
@@ -435,7 +435,7 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 
 ## 測試策略
 
-第一批做 ★ 的 10 個，其餘依時間補，沒做的寫進 NOTES。每個測試都針對一個具體會壞的情況，不寫「驗證有呼叫到」的測試。新增依賴只有 JUnit 4、`kotlinx-coroutines-test`、`androidx.test` runner，以及 `:app` 的 Compose UI test（`ui-test-junit4`、`ui-test-manifest`，版本走 Compose BOM；2026-11-27 加入，見 ADR 0008）。
+第一批做 ★ 的 10 個，其餘依時間補，沒做的寫進 NOTES。每個測試都針對一個具體會壞的情況，不寫「驗證有呼叫到」的測試。新增依賴只有 JUnit 4、`kotlinx-coroutines-test`、`androidx.test` runner，以及 `:app` 的 Compose UI test（`ui-test-junit4`、`ui-test-manifest`，版本走 Compose BOM，見 ADR 0008）。
 
 | # | 層 | 怎麼跑 | 情境 | 斷言 |
 | --- | --- | --- | --- | --- |
@@ -455,7 +455,7 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | R2 | DB | instrumented | 一隻有 detail 沒 species；一隻沒有 detail | 前者 detail 非 null、species 為 null；後者整筆為 null |
 | R3 | DB | instrumented | 前一階段已有 detail | `evolvesFrom` 帶前一階段的名字和圖片 |
 | R4 | DB | instrumented | 同一隻捕捉兩次 | 2 筆、id 不同、`captured_at` 等於注入的時間 |
-| R5 | DB | instrumented | types 依 slot 2、slot 1 的順序寫入 | catalog 與 detail 的 types 都依 slot 排序（讀回順序由主鍵 `(pokemon_id, slot)` 決定；mapper 漏排序由 `MappersTest` 抓，R5 抓不到） |
+| R5 | DB | instrumented | types 依 slot 2、slot 1 的順序寫入 | catalog 與 detail 的 types 都依 slot 排序 |
 | R6 | DB | instrumented | 前一階段在 ① 但還沒有 detail | `evolvesFrom` 有名字、`imageUrl == null`（evolves-from 的 detail 必須是 LEFT JOIN） |
 | R7 | DB | instrumented | 同一 `captureId` 經 repository 釋放兩次 | 不丟例外，captures 為空 |
 | ★S1 | sync | JVM fake | 第一輪在 11 隻後中斷，再跑第二輪 | `FakePokeApi` 收到的 detail 請求從 12 開始，沒有 1–11 |
@@ -468,11 +468,24 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | I2 | interceptor | JVM | 連續 4 次 503 | 回傳 503，4 次請求 |
 | I3 | interceptor | JVM | 404 | 1 次請求 |
 | I4 | interceptor | JVM | 429 配 `Retry-After` 3 與 30 | 3：等 3 秒重試；30：直接回傳 429 |
-| F1 | fault injection | JVM | `fault_urls.txt` 有寫錯的行（2026-11-30 追加，F1–F5 都是 debug 限定） | 寫錯的行略過，其他行照常解析，不丟例外 |
+| F1 | fault injection | JVM | `fault_urls.txt` 有寫錯的行 | 寫錯的行略過，其他行照常解析，不丟例外 |
 | F2 | fault injection | JVM | 某個 URL 設成 `503` | 直接回 503，不呼叫 `proceed()`（不打真的網路） |
 | F3 | fault injection | JVM | 某個 URL 設成 `429:3` | 回 429，帶 `Retry-After: 3` |
 | F4 | fault injection | JVM | 只寫 URL、沒寫狀態碼 | 照舊把 body 換成 `{}` |
 | F5 | fault injection | JVM（fake chain） | Retry 接在 Fault 前面，該 URL 設成 503 | 照 Retry 規則重試，最後回 503 |
+| L1 | sync log | JVM fake | 要抓 list、1 筆 detail、1 筆 species，全部成功 | 依序 4 行：`start`、`pending`（開始時）、`pending`（list 之後）、`end result=Success ok=3 …` |
+| L2 | sync log | JVM fake | 全部抓完後再跑一輪 | `pending list=false detail=0 species=0`，`end result=Success ok=0` |
+| L3 | sync log | JVM fake | 開始時離線 | 只有 `start` 和 `end result=Offline` 兩行 |
+| L4 | sync log | JVM fake | detail #7 回 503、#8 回 404 | warn `transient url=…/7`、info `permanent url=…/8`；`end result=PartialFailure … transient=1 permanent=1` |
+| L5 | sync log | JVM fake | list 請求卡住時取消 scope | 仍記 `end`（`finally`），結尾 `cancelled=true` |
+| L6a | sync log | JVM | 連續 4 次 503 | 3 行 `retry … attempt=2/3/4 status=503 waitMs=…`，最後 `retry exhausted … attempts=4` |
+| L6b | sync log | JVM | 429 配 `Retry-After: 10` | 只有一行 `retry giveup … retryAfterS=10` |
+| L6c | sync log | JVM | 429 配 `Retry-After: 2`，下一次成功 | 只有一行 `retry … attempt=2 status=429 retryAfterS=2` |
+| L6d | sync log | JVM | IOException 後成功 | 只有一行 `retry … attempt=2 error=IOException` |
+| L6e | sync log | JVM | 連續 4 次 IOException | 最後一行 `retry exhausted … attempts=4 error=IOException` |
+| L7 | sync log | JVM fake | `MainViewModel.onAppForegrounded()` | 記 `trigger=foreground` |
+| L8 | sync log | JVM fake | status 為 `Finished(_, Offline)` 時 `onNetworkAvailable()` | 記 `trigger=network action=sync` |
+| L9 | sync log | JVM fake | status 不是 Offline 時 `onNetworkAvailable()` | 記 `trigger=network action=skip status=<status>`；不呼叫 `requestSync`（V9 行為不變） |
 | ★V1 | VM | JVM fake | catalog 空、status `Finished(1, Offline)` | `Empty(offline = true)`，`message == Offline` |
 | V2 | VM | JVM fake | status `Finished(1, Offline)` 產生 message 後送出 `MessageShown`，再讓 catalog 發一次新值 | `message == null` |
 | V3 | VM | JVM fake | VM 建立時 status 已是 `Finished(1, Offline)`（VM 晚於該輪結束才建立） | `message == Offline`，不會漏 |
@@ -488,12 +501,12 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | U3 | UI | instrumented（Compose） | 首頁 state 帶 `message = Offline` | 顯示 Snackbar「目前離線，連上網路後會自動更新」，並回報 `MessageShown` |
 | U4 | UI | instrumented（Compose） | 詳細頁 `species == null`、`species.evolvesFrom == null`、`description == ""` | 依狀態表：佔位、隱藏 Evolves from、隱藏描述 |
 | U5 | UI | instrumented（Compose） | 點卡片上的寶貝球 | 只送出 Capture（該 id），不觸發開詳細頁 |
-| U6a | UI | instrumented（Compose） | `PocketSection` 卡片多到超出一屏，捲到最後；換成第一張是新卡的 pocket、`scrollToNewest = true`（2026-11-30 追加） | 新卡在畫面上；`onScrolledToNewest` 呼叫一次 |
+| U6a | UI | instrumented（Compose） | `PocketSection` 卡片多到超出一屏，捲到最後；換成第一張是新卡的 pocket、`scrollToNewest = true` | 新卡在畫面上；`onScrolledToNewest` 呼叫一次 |
 | U6b | UI | instrumented（Compose） | 同 U6a 捲到最後；拿掉第一張（模擬釋放）、`scrollToNewest = false` | 不捲動：原本可見的卡仍在畫面上；`onScrolledToNewest` 沒被呼叫 |
 
 U1–U5 直接把假的 UI state 傳給 composable，不用 Hilt、不測導頁實作與動畫；改到 `:app` 的 `ui/` 下 composable 的階段跑 `./gradlew :app:connectedDebugAndroidTest`（要先開模擬器）。androidTest 的測試方法名用 `U1_camelCase`（例如 `U1_tappingNotReadyEvolvesFromShowsSnackbarAndDoesNotNavigate`）：DEX 在 minSdk 26 不允許方法名有空格，不能用反引號名稱。
 
-R1–R7 是 RD-data 在 repository 階段補的（2026-11-27 列入），守 repository 讀取 SQL 的 JOIN 與排序。DB 測試只在 DAO／SQL 改動時跑；其餘一律 `./gradlew test`，Do／Judge 的 subagent 可自行執行。
+R1–R7 守 repository 讀取 SQL 的 JOIN 與排序。F1–F5（fault injection）與 L1–L9（sync log）只測 debug build 的行為，release 沒有這兩項功能。DB 測試只在 DAO／SQL 改動時跑；其餘一律 `./gradlew test`，Do／Judge 的 subagent 可自行執行。
 
 **手動驗證**（在模擬器上做，結果記進 devlog，作為 NOTES 第 3 題素材）
 
@@ -516,18 +529,8 @@ R1–R7 是 RD-data 在 repository 階段補的（2026-11-27 列入），守 rep
 | circuit breaker／429 全域暫停 | 排除 | 以單一請求為單位；一輪只有 303 個請求 |
 | MockWebServer、Robolectric | 排除 | fake 與拆分測試可達同樣覆蓋 |
 | 永久性失敗提示使用者回報 | 排除 | MVP 只記 log；正式產品改接自動回報（Crashlytics non-fatal） |
-| 每日更新（B） | backlog（設計已定） | 見第 4a 輪「B 的設計」。2026-11-27 曾拉進來，人評估後只寫設計：面試重點在 API 排程，B 的份量主要在 migration，2.5–3h 且要改凍結契約 |
-| 停在 app 內時網路恢復立刻補抓 | 已做（2026-11-27 拉進來） | 見「Sync」第 4 點；用 `ConnectivityManager` callback，不用 WorkManager（只在前景需要） |
-| 點不可點的 Evolves from 時提示「資料還在載入，稍後再試」 | 已做（2026-11-27 拉進來） | 見「畫面」詳細頁狀態表；Judge mutation 改成「點了不導頁、跳 Snackbar」 |
+| 每日更新（B） | backlog（設計已定） | 見第 4a 輪「B 的設計」。份量主要在 migration（約 2.5–3h）且要改凍結契約，面試重點在 API 排程 |
+| 停在 app 內時網路恢復立刻補抓 | 已做 | 見「Sync」第 4 點；用 `ConnectivityManager` callback，不用 WorkManager（只在前景需要） |
+| 點不可點的 Evolves from 時提示「資料還在載入，稍後再試」 | 已做 | 見「畫面」詳細頁狀態表 |
 | list 永久性失敗時提示使用者 | backlog | 目前照「永久性失敗不影響結果」，本輪為 `Success`，首頁空白且沒有提示；PokéAPI 靜態託管、URL 固定，機率低。要提示需在 `SyncResult` 加值（改契約） |
-| flavor\_text 的 Unicode 空白（NBSP U+00A0、`\u000B` 等） | backlog（known issue） | 正規化只處理空白、`\t`、`\r`、`\n`、`\f`，其他 Unicode 空白原樣保留。抽查 1、5、6、25、122、150 號的第一筆英文描述都沒有這些字元，目前沒有實際影響；最壞只是畫面上多一格空白。2026-11-27 曾拉進來，人評估後撤回。要做時用 `Char.isWhitespace()` 逐字判斷，不用 regex 的 `(?U)`，JVM 與 Android（ICU）行為可能不同 [待確認] |
-
-## 待實測
-
-- [x] 列表捲在中段時，上方插入新的 type 列（含 index 0），key 錨定的實際表現（MV-2）：Bug 整列補抓進畫面外上方的 index 0，逐格比對錄影，可見列垂直位移全程 0px；列內在 scroll 0 插入時，原本可見的項目會往右移一格（spec 未規定，接受）
-- [x] `flavor_text` 的 `\f`、`\n` 要怎麼轉換才符合 mock（對照 Charizard、Charmeleon）：`\f` 顯示成空白、`\n` 保留換行，見 mapper 表「描述」
-- [x] sync 進行中 `adb shell am kill`，重開後確認不重抓已完成的（MV1；`am kill` 對剛進背景的 app 無效，改用 `kill -9`）
-- [x] 首次開 app 開飛航模式，再關掉並切回 app（MV3）
-- [x] 離線時按返回離開、立刻重開 app：不應出現上一次的舊 Snackbar（驗證「HomeViewModel 晚於 onStart 建立」的前提）（MV-2，DB 空與有資料都驗）
-- [x] 離線、DB 空時旋轉：不閃 `Loading`；Snackbar 再出現一次屬預期（MV-2）
-- [x] sync log 中沒有 OkHttp 連線洩漏警告（MV4；OkHttp 要等 GC 才印，只算弱證據）
+| flavor\_text 的 Unicode 空白（NBSP U+00A0、`\u000B` 等） | backlog（known issue） | 正規化只處理空白、`\t`、`\r`、`\n`、`\f`，其他 Unicode 空白原樣保留。抽查 6 隻的第一筆英文描述都沒有這些字元，最壞只是畫面上多一格空白。要做時用 `Char.isWhitespace()` 逐字判斷，不用 regex 的 `(?U)`，JVM 與 Android（ICU）行為可能不同 [待確認] |
