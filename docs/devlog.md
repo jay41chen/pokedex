@@ -2,29 +2,33 @@
 
 ## 2026-11-30（NOTES 審稿、U6、fault injection 狀態碼、sync log）
 
-**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒），11:56 commit。A（sync log）進行中。
+**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒）。sync log（A）：RD-data Do 約 12:00–12:02、Judge 約 12:03–12:06，修 low 約 12:20–12:28；RD-app 12:00–12:05（含等 Gradle）。
 
 **完成**
 - NOTES 第 1–6 題審稿：PO 改措辭；使用者改第 1 題（程式碼與測試全由 Claude 寫，決定都是自己做的）、第 2–4 題補上取捨與理由。
 - Pocket 捲動 UI 測試 U6a、U6b（test(app): add Compose UI tests U6a-U6b for scrolling Pocket back to the newest card `394fd61`），正式程式碼沒改。
-- debug 的 fault injection 可以回 HTTP 狀態碼（feat(data): let debug fault injection return HTTP status codes `6f258bc`）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:Retry-After 秒數]]`，release 不變；`:data` 單元測試 59 → 71。
-- spec 加 F1–F5、L1–L9；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
+- debug 的 fault injection 可以回 HTTP 狀態碼（feat(data): let debug fault injection return HTTP status codes `e71a7e1`）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:Retry-After 秒數]]`，release 不變；`:data` 單元測試 59 → 71。
+- sync log，tag `PokedexSync`（feat(data): add structured PokedexSync logs for sync rounds and retries `9a37f81`；`:app` 的 trigger log：feat(app): log sync triggers under PokedexSync behind the syncLog property `fb4356a`）：每輪的 start／pending／end（含取消與意外例外）、retry／giveup／exhausted、foreground／network 觸發。`:data` 71 → 83、`:app` 25 個，全過。
+- spec 加 F1–F5、L1–L9（含 L4b、L6f）；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
 
 **AI 被推翻／Judge 擋下的**
 - U6：Judge 的 mutation「捲到 index 1」沒被抓到，因為 `assertIsDisplayed` 只要部分可見就通過。doer 第一次補測試改用 `getBoundsInRoot().left >= 0`，結果還是抓不到：被 LazyRow 裁切後的範圍 left 永遠 ≥ 0。改用 `getUnclippedBoundsInRoot()` 才抓到（量到 -112dp）。
 - B：Do 沒有編譯 release，由 Judge 補跑 `compileReleaseKotlin`。
+- A：Judge 指出寫入失敗的計數沒有測試（mutation 抓不到）、一個測試名稱寫「canceled」卻沒測取消、build 註解把 OkHttp 的 log tag 寫錯；使用者決定三項都修，補了 L4b、L6f。
+- A：「選哪個 logger」由 DI 加 `android.util.Log` 決定，兩個 module 的 JVM 測試都測不到，留給模擬器看 logcat。
+- PO 給的測試編號和 RD-data 實際用的撞號，改成照程式碼重新編號，`:app` 用 L7–L9。
 
 **決定**
 - fault injection 的狀態碼注入掛在 application interceptor，接在 RetryInterceptor 後面，而且不呼叫 `proceed()`。理由：PokéAPI 回 `max-age=86400`，cache 命中時 network interceptor 根本不會被呼叫。
 - 有狀態碼的行每次都回同一個狀態碼，不做計數器和組合劇本（使用者決定）。
-- B 的低嚴重度 3 項（接線順序沒有測試、兩個 fake sleeper 重複約 5 行、寫 2xx 會回空 body）不處理，使用者直接 commit。
-- sync log（A）：tag 統一為 `PokedexSync`，由 Gradle property `syncLog` 控制（debug 預設開、release 預設關）；每輪記 start、end（放在 `finally`）與 retry。`:app` 的 trigger log 交給 RD-app。
+- B 的低嚴重度 3 項（接線順序沒有測試、兩個 fake sleeper 重複約 5 行、寫 2xx 會回空 body）不處理。
+- sync log：由 Gradle property `syncLog` 控制（debug 預設開、release 預設關，`-PsyncLog=true` 可以打開 release）；OkHttp 的逐筆 log 也改由它控制。`:app` 的 low 2 項（L9 只測 Success、logger 選擇沒有自動化測試）不補。
 - devlog 改成每天一則，只當索引；細節在 commit 和 spec。
 
 **下一步**
-- RD-data：A 的 Do 與 Judge（Gradle 已排給它）。
-- RD-app：A 的 `:app` 部分（trigger log），等使用者放行。
-- PO：A 做完後更新 NOTES 第 4 題的 log 描述；README 截圖後 commit；更新 HANDOVER。
+- RD-app：沒有工作。
+- RD-data：兩邊都 push 後在模擬器手動驗證 sync log 和 fault injection（503 → retry exhausted → PartialFailure；拿掉後只重抓那一隻）。
+- PO：手動驗證結果寫進 NOTES 第 4 題；README 截圖後 commit；更新 HANDOVER。
 
 ## 2026-11-27（repository、`:data` Hilt binding、Hilt＋Navigation 整合）
 

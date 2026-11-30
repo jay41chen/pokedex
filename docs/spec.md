@@ -477,12 +477,14 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | L2 | sync log | JVM fake | 全部抓完後再跑一輪 | `pending list=false detail=0 species=0`，`end result=Success ok=0` |
 | L3 | sync log | JVM fake | 開始時離線 | 只有 `start` 和 `end result=Offline` 兩行 |
 | L4 | sync log | JVM fake | detail #7 回 503、#8 回 404 | warn `transient url=…/7`、info `permanent url=…/8`；`end result=PartialFailure … transient=1 permanent=1` |
+| L4b | sync log | JVM fake | detail #7 寫入失敗，其他都成功 | warn `store write failed`；`end result=PartialFailure … writeFail=1`，失敗的那筆不算進 `ok` |
 | L5 | sync log | JVM fake | list 請求卡住時取消 scope | 仍記 `end`（`finally`），結尾 `cancelled=true` |
 | L6a | sync log | JVM | 連續 4 次 503 | 3 行 `retry … attempt=2/3/4 status=503 waitMs=…`，最後 `retry exhausted … attempts=4` |
 | L6b | sync log | JVM | 429 配 `Retry-After: 10` | 只有一行 `retry giveup … retryAfterS=10` |
 | L6c | sync log | JVM | 429 配 `Retry-After: 2`，下一次成功 | 只有一行 `retry … attempt=2 status=429 retryAfterS=2` |
 | L6d | sync log | JVM | IOException 後成功 | 只有一行 `retry … attempt=2 error=IOException` |
 | L6e | sync log | JVM | 連續 4 次 IOException | 最後一行 `retry exhausted … attempts=4 error=IOException` |
+| L6f | sync log | JVM | 429 配 `Retry-After: 2`，等待時取消呼叫 | 只有一行 `retry … attempt=2`，沒有 `exhausted` 也沒有 `attempt=3`（retry log 在等待前印，這一行屬預期） |
 | L7 | sync log | JVM fake | `MainViewModel.onAppForegrounded()` | 記 `trigger=foreground` |
 | L8 | sync log | JVM fake | status 為 `Finished(_, Offline)` 時 `onNetworkAvailable()` | 記 `trigger=network action=sync` |
 | L9 | sync log | JVM fake | status 不是 Offline 時 `onNetworkAvailable()` | 記 `trigger=network action=skip status=<status>`；不呼叫 `requestSync`（V9 行為不變） |
