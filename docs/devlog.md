@@ -62,7 +62,7 @@
 - sync log：由 Gradle property `syncLog` 控制（debug 預設開、release 預設關，`-PsyncLog=true` 可以打開 release）；OkHttp 的逐筆 log 也改由它控制。`:app` 的 low 2 項（L9 只測 Success、logger 選擇沒有自動化測試）不補。
 - devlog 改成每天一則，只當索引；細節在 commit 和 spec。
 - 顏色、字型、圓角走 theme；間距維持 inline，M3 沒有間距 token（寫進 NOTES 第 4 題）。
-- 補抓回來的 Pikachu 排在 Electric 第一個，但落在左邊畫面外。RD-app 用 `pm clear` 跑了 3 次第一次 sync（都是 `Success ok=303`，18–21 秒），每一列最左邊都是 id 最小的那隻，所以第一次 sync 不會發生，「首次 sync 也會」的推測不成立。其中 1 次垂直列表停在往下捲一點的位置，推測是同一個依 key 保持位置的機制 [待確認]。使用者決定不修，寫進 NOTES 第 5 題和 spec backlog。
+- 補抓回來的 Pikachu 排在 Electric 第一個，但落在左邊畫面外。RD-app 用 `pm clear` 跑了 3 次第一次 sync（都是 `Success ok=303`，18–21 秒），每一列最左邊都是 id 最小的那隻，所以第一次 sync 不會發生，「首次 sync 也會」的推測不成立。其中 1 次垂直列表停在往下捲一點的位置，原因沒有查。使用者決定不修，寫進 NOTES 第 5 題和 spec backlog。
 
 **下一步**
 - PO：交件前重算 NOTES 第 6 題和這裡的時間。
