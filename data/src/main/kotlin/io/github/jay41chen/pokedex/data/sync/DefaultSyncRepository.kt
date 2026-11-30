@@ -47,14 +47,14 @@ internal class DefaultSyncRepository(
         // The application scope is only cancelled when the process ends; not handled separately.
         scope.launch {
             val mark = MonotonicTimeSource.Monotonic.markNow()
-            val state = RoundState()
+            val counters = RoundCounters()
             logger.info { "round=$round start" }
             // The finally block guarantees status is written back to Finished however the block ends
             // (including cancellation and Error), per spec round 4b: status must never stay in Running.
             var result: SyncResult = SyncResult.PartialFailure
             var suffix = ""
             try {
-                result = runRound(round, state)
+                result = runRound(round, counters)
             } catch (e: CancellationException) {
                 suffix = " cancelled=true"
                 throw e
@@ -66,9 +66,9 @@ internal class DefaultSyncRepository(
             } finally {
                 _status.value = SyncStatus.Finished(round, result)
                 logger.info {
-                    "round=$round end result=${result::class.simpleName} ok=${state.ok.get()} " +
-                        "transient=${state.transient.get()} permanent=${state.permanent.get()} " +
-                        "writeFail=${state.writeFail.get()} ms=${mark.elapsedNow().inWholeMilliseconds}$suffix"
+                    "round=$round end result=${result::class.simpleName} ok=${counters.ok.get()} " +
+                        "transient=${counters.transient.get()} permanent=${counters.permanent.get()} " +
+                        "writeFail=${counters.writeFail.get()} ms=${mark.elapsedNow().inWholeMilliseconds}$suffix"
                 }
             }
         }
@@ -86,14 +86,19 @@ internal class DefaultSyncRepository(
     /** Thrown to cancel all workers when connectivity is lost mid-round. */
     private class OfflineAbort : Exception()
 
-    private class RoundState {
+    /**
+     * Counters for one round, shared by the list step and the [WORKER_COUNT] workers (hence atomic).
+     * transient or writeFail > 0 makes the round PartialFailure; permanent never affects the result.
+     * All four go into the round's end log.
+     */
+    private class RoundCounters {
         val ok = AtomicInteger(0)
         val transient = AtomicInteger(0)
         val permanent = AtomicInteger(0)
         val writeFail = AtomicInteger(0)
     }
 
-    private suspend fun runRound(round: Long, state: RoundState): SyncResult {
+    private suspend fun runRound(round: Long, counters: RoundCounters): SyncResult {
         if (!connectivity.isOnline()) return SyncResult.Offline
 
         var pending = store.pendingIds()
@@ -112,11 +117,11 @@ internal class DefaultSyncRepository(
                     Kind.Offline -> SyncResult.Offline
                     Kind.Transient -> {
                         logger.warn("round=$round transient url=${PokeApiUrls.list(limit)}", e)
-                        state.transient.incrementAndGet()
+                        counters.transient.incrementAndGet()
                         SyncResult.PartialFailure
                     }
                     Kind.Permanent -> {
-                        state.permanent.incrementAndGet()
+                        counters.permanent.incrementAndGet()
                         logger.info { "round=$round permanent url=${PokeApiUrls.list(limit)}" }
                         safeReport(round, PokeApiUrls.list(limit), e)
                         // Per spec (PO confirmed): permanent failures don't affect the result, so a list
@@ -131,46 +136,46 @@ internal class DefaultSyncRepository(
                 throw e
             } catch (e: Exception) {
                 logger.warn("round=$round list write failed", e)
-                state.writeFail.incrementAndGet()
+                counters.writeFail.incrementAndGet()
                 return SyncResult.PartialFailure
             }
-            state.ok.incrementAndGet()
+            counters.ok.incrementAndGet()
             pending = store.pendingIds()
             logger.info { "round=$round pending detail=${pending.detailIds.size} species=${pending.speciesIds.size}" }
         }
 
         val jobs: List<Job> = pending.detailIds.map { Job.Detail(it) } + pending.speciesIds.map { Job.Species(it) }
         try {
-            WorkerPool(WORKER_COUNT).run(jobs) { process(round, it, state) }
+            WorkerPool(WORKER_COUNT).run(jobs) { process(round, it, counters) }
         } catch (_: OfflineAbort) {
             return SyncResult.Offline
         }
-        return if (state.transient.get() > 0 || state.writeFail.get() > 0) {
+        return if (counters.transient.get() > 0 || counters.writeFail.get() > 0) {
             SyncResult.PartialFailure
         } else {
             SyncResult.Success
         }
     }
 
-    private suspend fun process(round: Long, job: Job, state: RoundState) {
+    private suspend fun process(round: Long, job: Job, counters: RoundCounters) {
         when (job) {
             is Job.Detail -> {
-                val (detail, types) = fetch(round, PokeApiUrls.pokemon(job.id), state) {
+                val (detail, types) = fetch(round, PokeApiUrls.pokemon(job.id), counters) {
                     api.pokemon(job.id).toEntities(job.id)
                 } ?: return
-                write(round, state) { store.writeDetail(detail, types) }
+                write(round, counters) { store.writeDetail(detail, types) }
             }
             is Job.Species -> {
-                val species = fetch(round, PokeApiUrls.species(job.id), state) {
+                val species = fetch(round, PokeApiUrls.species(job.id), counters) {
                     api.species(job.id).toEntity(job.id)
                 } ?: return
-                write(round, state) { store.writeSpecies(species) }
+                write(round, counters) { store.writeSpecies(species) }
             }
         }
     }
 
     /** Fetch + convert. Returns null if this job failed (already classified and recorded). */
-    private suspend fun <T> fetch(round: Long, url: String, state: RoundState, block: suspend () -> T): T? =
+    private suspend fun <T> fetch(round: Long, url: String, counters: RoundCounters, block: suspend () -> T): T? =
         try {
             block()
         } catch (e: CancellationException) {
@@ -180,10 +185,10 @@ internal class DefaultSyncRepository(
                 Kind.Offline -> throw OfflineAbort()
                 Kind.Transient -> {
                     logger.warn("round=$round transient url=$url", e)
-                    state.transient.incrementAndGet()
+                    counters.transient.incrementAndGet()
                 }
                 Kind.Permanent -> {
-                    state.permanent.incrementAndGet()
+                    counters.permanent.incrementAndGet()
                     logger.info { "round=$round permanent url=$url" }
                     safeReport(round, url, e)
                 }
@@ -195,15 +200,15 @@ internal class DefaultSyncRepository(
      * A failed write leaves no row, so the id stays in pendingIds and is re-fetched the next time
      * the app returns to the foreground. No buffer.
      */
-    private suspend fun write(round: Long, state: RoundState, block: suspend () -> Unit) {
+    private suspend fun write(round: Long, counters: RoundCounters, block: suspend () -> Unit) {
         try {
             block()
-            state.ok.incrementAndGet()
+            counters.ok.incrementAndGet()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.warn("round=$round store write failed", e)
-            state.writeFail.incrementAndGet()
+            counters.writeFail.incrementAndGet()
         }
     }
 
