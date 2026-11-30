@@ -1,5 +1,36 @@
 # Devlog
 
+## 2026-11-30（U6：Pocket 捲動 UI 測試）
+
+**時間**：RD-app 11:32–11:46（含補 low 與複審）。
+
+**做了什麼**
+- PO：spec 測試清單在 U5 後面加 U6a（新卡進來時捲到最前面、`onScrolledToNewest` 呼叫一次）和 U6b（釋放時不捲動、不呼叫 callback）。
+- RD-app（test(app): add Compose UI tests U6a-U6b for scrolling Pocket back to the newest card `394fd61`）：只新增 `PocketSectionTest.kt`，正式程式碼沒改。
+  - AI 產出（doer，sonnet）：用 `mutableStateOf` 替換 pocket 和旗標；用 `hasScrollAction()` 找 LazyRow，沒有加 testTag。基準 2/2 通過。doer 的 3 個 mutation 都被抓到：拿掉 `animateScrollToItem(0)`（U6a 紅）、不看旗標（U6a、U6b 都紅）、不呼叫 `onScrolledToNewest`（U6a 紅）。
+  - Judge 首審（opus）：通過，沒有高、中嚴重度問題。Judge 自己加的 mutation 有兩個沒抓到：
+    - 改成捲到 index 1：新卡還露出 8dp，而 `assertIsDisplayed` 只要部分可見就會通過。
+    - `LaunchedEffect` 改成依 `pocket.size` 觸發：spec 的情境本來就分不出來，不算缺口。
+    - 旗標是 false 時也呼叫 callback：抓到。
+    - 低嚴重度 2 項：U6a 沒驗證真的捲回最前面；前提「Mon1 在畫面外」沒有 assert。
+  - 人決定：兩個 low 都補。
+  - 補 low 第一次（doer，haiku）：用 `getBoundsInRoot().left >= 0`，mutation 還是沒抓到，doer 照規則停下回報。原因是 `getBoundsInRoot` 回傳的是被 LazyRow 裁切後的範圍，left 永遠 ≥ 0。人同意改用 `getUnclippedBoundsInRoot()`，改完 mutation 抓到（量到 -112.0.dp）。
+  - Judge 複審（opus）：兩項都已修正，通過。也確認 `assertIsNotDisplayed` 在節點不存在時同樣會通過。
+- PO：NOTES 第 5 題把「Pocket 捲回新 capture」從手動檢查移到 UI 測試涵蓋（U1–U6），第 6 題的近期追加加上 U6。連點兩次 capture 時捲動可能漏掉的 race（推測，讀 `PocketSection.kt` 得出）沒有測試覆蓋，NOTES 不寫成已修。
+
+**待辦**
+- sync 結構化 log（`PokedexSync`）和 fault injection 支援狀態碼：背景已交給 RD-data，由使用者直接和 RD-data 討論範圍，尚未放行。範圍定案後 PO 更新 spec 測試清單和 NOTES 第 4 題，`:app` 的部分再轉給 RD-app。
+
+## 2026-11-30（NOTES 審稿）
+
+**做了什麼**
+- PO 改寫 NOTES 第 1–6 題的措辭，事實與數字不變：拿掉粗體小標和對仗句型，改成完整句子。
+- 使用者改的內容：
+  - 第 1 題：「Nearly all of it」改成「Claude wrote all of the code and tests. The decisions were mine.」；使用者確認沒有手寫程式碼，決定都由使用者做；補一句文件（含 NOTES）由 Claude 起草、使用者審過。
+  - 第 2 題：補上 type 自成一張表的原因（一隻有 1–2 個 type，首頁依 type 分組）。
+  - 第 3 題：開頭改成先說「壞了畫面看不出來」；「沒驗證」兩項補上取捨（transaction 中途 kill 手動做不到、強做主要在測 SQLite；背景 `UnknownHostException` 只是原因未確認，行為不受影響）。
+  - 第 4 題：MockWebServer 獨立一條並寫出理由（ADR 0007）；seed data 的理由改成面試方要看「只用 API 怎麼做」（「輕微跳動可接受」也有說，spec 不改）；資料是否靜態改成「email 有問，會議上忘了提」。
+
 ## 2026-11-27（repository、`:data` Hilt binding、Hilt＋Navigation 整合）
 
 **時間**：RD-app Hilt＋Navigation 整合 10:34–12:16（含模擬器驗證與修正輪）。RD-data R 段 09:35–09:47（Do 寫檔約 3 分鐘），修正輪 09:50–09:57。RD-data H 段 10:1x–10:2x，H2b 修正 10:24–10:27。
@@ -72,7 +103,49 @@
   - 基準：單元測試 18 個全過；connected 7 個全過，總時間 2:53。
   - Judge：通過。5 個 mutation 都抓到：拿掉不排隊的 guard（U2）、不回報 `MessageShown`（U3）、隱藏 Evolves from（U4b）、先送 `MessageShown` 再顯示（U3）、點球同時開詳細頁（U5）。
   - 意外：doer 第一次跑 connected 時 U4a 在 teardown 失敗（Activity 停在 PAUSED，沒進 DESTROYED），重跑就過。Judge 從 logcat 推論是模擬器負載：Activity 啟動 6.2 秒、PAUSED 到 DESTROYED 7.5 秒 [待確認]。
-  - 低 3 項待人決定：U4c 沒驗空的 Text 節點；時間點寫死 `Short` = 4000ms；單個 detail 測試要 20–30 秒，有偶發逾時風險。
+  - 低 3 項人決定都不修：U4c 沒驗空的 Text 節點；時間點寫死 `Short` = 4000ms；單個 detail 測試要 20–30 秒，有偶發逾時風險。
+- RD-data MV-2 補驗（16:26–16:52，HEAD `1da3659` 的 debug build，證據留在本機）：
+  - 離線時按返回、立刻重開：通過，DB 空與有資料都一樣。返回時 Activity finish 後 destroy，重開沿用同一個 process、建新的 MainActivity；Snackbar 只出現一次，沒有重播上一輪。DB 有資料時重開，「載入中」持續約 2 秒，Snackbar 比列表先出現 [待確認：推測 Room 第一次查詢被主執行緒卡頓拖慢]。
+  - 離線、DB 空時旋轉：通過。旋轉後黑畫面約 4 秒（Skipped 282 frames），接著直接顯示橫向空狀態，沒閃「載入中」，Snackbar 再出現一次。這台模擬器 `settings put user_rotation` 無效，要用 `wm user-rotation lock 1`。
+  - 上方插入整列新 type：用 fault 讓 Bug 的 12 隻先失敗，捲到 Fire 列中段，再拿掉 fault 回前景補抓。前後截圖可見列的像素位置相同，Flying 17→19、Grass 12→14，補抓有發生。模擬器在 16:50 因主機記憶體不足消失。之後人要求補分析已錄好的影片（沒開模擬器）：每 0.25 秒掃一次，變化區段再用 0.05 秒重掃，9 個變化點和回前景時的畫面比對，垂直位移都是 0px；回前景約 6.5 秒後一次到齊，Butterfree 插到 Flying 的 index 1，Pidgey 以後往右移一格（LazyRow 在 scroll 0 插入的正常行為，spec 沒規定）。之後在模擬器上確認最終畫面：Bug 列在 index 0、12 隻；Scyther 在 Flying 列，排在 Dodrio（85）和 Gyarados（130）之間，Flying 共 19 隻，和 `GroupByType` 按 type 名稱、組內按 id 排序一致。第一輪 sync 時畫面停在 Fire、上方各列在畫面外插入，可見內容不動 [待確認]。
+  - 附帶：logcat 有 17 筆 ART 類別驗證花 114–570ms，都在 app 主執行緒，支持「debug build＋模擬器卡頓吃掉 Snackbar 計時」的推論 [待確認]。
+- RD-app 段1 離線 Snackbar 文案（`22e579f`）：doer（haiku）只改 `strings.xml` 的 `message_offline` 一行。Judge 通過，18/18。低 3 項：文案承諾比實際強（段3 補上）；和空狀態前半句重複（不處理）；spec 舊文字（PO 已改）。U3 用資源斷言，沒有測試鎖文字，Judge 建議不加。
+- RD-app 段3 停在 app 內網路恢復補抓（`2ac096c`）：doer（sonnet）改了以下幾處：
+  - `MainActivity`：`onStart` 用 `registerDefaultNetworkCallback`，callback 跑在 main Handler；`onStop` 取消；有 INTERNET＋VALIDATED 時呼叫 VM；register／unregister 的例外記 `AppLogger.warn`。
+  - `MainViewModel.onNetworkAvailable()`：讀 `ObserveSyncStatus().value`，只有 `Finished(_, Offline)` 才 `requestSync()`。
+  - Manifest 加 `ACCESS_NETWORK_STATE`；`FakeSyncRepository` 加計數；新增 V9。
+  - Judge 首審：通過，20/20。讀 `DefaultSyncRepository.kt:44-53`，確認 `requestSync()` 回傳前已是 `Running`（CAS）。mutation 4 個抓到 3 個，漏了「`result != Success`」。人決定 V9 補第三案（PartialFailure → 不觸發），KDoc 改中文。複審：通過，21/21，新案抓到該 mutation。
+  - 低 2 項，人接受不處理：
+    - 上一輪還在 `Running` 時網路恢復，這次回報會被忽略，要等下次狀態變化或回前景。
+    - `:data` 的 `isOnline` 只看 INTERNET，`:app` 要 VALIDATED；captive portal 下不會自動補抓。
+  - 手動驗證 21:43–21:55（Pixel_10_Pro API 37）：
+    - 前景關飛航後自動載入：通過。關掉 3.6 秒後送出 list，約 9 秒看到卡片（含渲染延遲）。
+    - 旋轉 3 次：通過。
+    - 背景時恢復網路不觸發、回前景才觸發：通過。
+    - 「回前景只跑一輪」無法判定。「Success 後開關飛航」只能確定沒有 Offline 輪。「反覆開關」間接支持同時只有一輪（在飛請求上限 5 = `WORKER_COUNT`）。判定不了是因為 `:data` 沒有每輪的 sync log，已有資料或 Offline 的輪次不發 HTTP；這幾點的邏輯由 V9 和 repo 的 CAS 保證。
+    - 觀察：回前景後第一次 list `UnknownHostException`，4 秒後成功 [待確認，推測 DNS 還沒就緒，由重試補上]。
+  - 證據留在本機，沒進 git。
+- RD-app 段2 debug 與 release 量測（22:01–22:32，Judge 通過，數字已對照原始檔，證據留在本機）：
+  - 條件：Pixel_10_Pro API 37 模擬器；主機 8 核，load 5.0–13.5（滿載），system_server、SystemUI、launcher 同時在報 Skipped frames；release 沒開 R8，用 debug keystore 重簽；每項 n=3，用 4fps 錄影判讀。
+  - 中位數 debug → release：冷啟動 TotalTime 10.9s → 8.5s；旋轉黑畫面 1.75s → 0.75s，恢復正常畫面 3.25s → 2.0s；離線冷啟動從「載入中」到列表 4.75s → 4.75s。
+  - 旋轉黑畫面和冷啟動慢在 release 也有，主因指向主機和模擬器的負載（可能）。debug 和 release 的差距混了執行順序和 load 的影響，不能當成 debug 的定量開銷。gfxinfo 每次只錄到 8–10 幀，不採用。
+  - Snackbar 比列表早出現（確定，依程式碼）：這是設計上的時序，和 build 無關。離線時 `runRound` 只檢查一次 `isOnline` 就 `Finished(Offline)`，`HomeViewModel` 立刻設 message；列表要等 Room 第一次 `observeCatalog`。6 次中列表 0 次先出現。「載入中」期間 spinner 停住好幾秒，推測是主執行緒或 CPU 被卡住，不是 DB 查詢慢（沒有 trace）[待確認]。
+  - 新文案不依賴列表狀態，先出現不會誤導。
+  - 人的決定：停止在模擬器上追效能，NOTES 第 5 題照實寫。Snackbar 改成等列表出來才顯示（RD-app 原本建議不做）：`catalog` 是 `Loading` 時 `message` 一律為 `null`，spec 加 V10。
+- RD-app 段4 Snackbar 等列表出來才顯示（`2208225`，含 `HomeContract.kt:12` 註解同步，人決定補）：
+  - Do：doer（sonnet）改 `HomeViewModel`：State 加 `pendingMessage`；`onStatus` 寫入 pending；`MessageShown` 清掉 pending 後再 render；`withCatalog` 改成呼叫 `render()`，catalog 是 `Loading` 時 message 為 null。加 V10。22/22 通過。
+  - Judge（opus）：通過，mutation 7 個全抓到。其中：
+    - 拿掉 Loading 判斷、Loading 時丟掉 pending：V10 抓到。
+    - `MessageShown` 不清 pending：V2、V7、V8 抓到。
+    - `withSections` 不 render：V2、V6、V6b、V10 抓到。
+    - 新結果不取代 pending：V5 抓到。
+  - Judge 也從程式碼推論，message 放出後 catalog 不會再回到 `Loading`（`catalogLoaded` 不會變回 false，`lastFinished` 不會變回 null）。
+  - 低 2 項：`HomeContract.kt:12` 的 message 註解沒跟 spec 同步（待人決定）；Loading 期間被 `Success` 取代的 pending 沒有專門測試（不補）。
+  - 手動驗證 23:17–23:23（Pixel_10_Pro API 37，load 5.4→3.3），全部通過：
+    - 有資料、離線冷啟動 3 次：列表 3.0、2.75、3.0 秒，Snackbar 3.5、3.0、3.25 秒，3 次都是列表先出現，Snackbar 晚 0.25–0.5 秒。
+    - DB 空、離線：空狀態 4.25 秒，Snackbar 4.50 秒。
+    - Snackbar 消失後捲動不會重播；有網路冷啟動沒有 Snackbar；沒有 FATAL。
+  - 附帶觀察：這次主機 load 3–5，debug 冷啟動 TotalTime 1.9–2.1 秒；段2 時 load 9–11，是 10.5–12.2 秒。支持「慢主要來自主機負載」。
 **決定**
 - R1–R7 列進 spec 測試清單，不標 ★。
 - DI 維持原分工：`:data` 提供自己的 Hilt binding，實作類別保持 `internal`（人問過是否該由 RD-app 做，討論後維持）。
@@ -86,6 +159,14 @@
 - Snackbar 維持 `SnackbarDuration.Short`（MV3 重跑後，人決定）。
 - `:app` 加 Compose UI test（[ADR 0008](design/0008-compose-ui-tests.md)），只在改到 `ui/` 下 composable 時跑 U1–U5。
 - 傳遞依賴衝突用 catalog 釘版解決：`concurrent-futures` 1.2.0、`espresso-core` 3.7.0。
+- 離線 Snackbar 文案改成「目前離線，連上網路後會自動更新」：DB 空時原文案「顯示先前的資料」和空狀態矛盾（RD-app 提出，人同意）。
+- 收尾追加 4 項，人決定超出 25h 預算也做完（估約 6h；撤掉 Unicode 空白和 B 之後約 2.5h）：
+  - 停在 app 內網路恢復自動補抓（RD-app）：只有上一輪是 `Offline` 才觸發，`MainViewModel` 加依賴，`:domain` 不動，加 V9。
+  - debug 與 release 的效能對照量測（RD-app）：追 2 秒 Loading、4 秒黑畫面。
+  - flavor\_text 的 Unicode 空白（RD-data）：先排進來，後來人撤回，維持 known issue。抽查 6 筆都沒有這類字元，最壞只是多一格空白。
+  - 每日更新 B（RD-data）：先定了設計，後來人決定不實作、只寫設計。理由：面試重點在 API 排程，B 的份量主要在 migration，2.5–3h 又要改凍結契約。設計寫在 spec 第 4a 輪：冷卻 24h；重抓 detail 和 species，list 不重抓；`AutoMigration(1, 2)`，預設值 0，升版後全部重抓；重抓失敗不計入 `PartialFailure`，`SyncResult` 不改。原估 1h，重估 2.5–3h。
+- RD-data 用 MV-2 第 3 項的 logcat 算 API 排程數據，沒有重量：同時在飛最多 5 個；315 個回應全是 200，沒有 429 和 5xx；p50 260ms、p90 800ms，最慢 9214ms（list）；list 送出後約 10.5 秒第一筆 detail 送出。那次有切背景和故障注入，45 個請求沒收到回應，所以不算一輪總耗時和第一列出現時間。45 個是切背景造成的 [待確認]。
+- 「list 永久性失敗時提示使用者」要改 `SyncResult` 契約，維持不做。
 
 **AI 協作紀錄**（NOTES 第 1 題素材）
 - 這兩筆不是人推翻 AI 的提議，而是 AI 規劃時憑印象假設函式庫行為、沒有先驗證，由 Judge 的 mutation 抓出：`fullBindingGraphValidation` 的作用、H2b 的例外情境（細節見上方 H 段）。
@@ -94,19 +175,21 @@
 - MV3 的誤判：截圖沒拍到 Snackbar 就被當成 bug，逐格看錄影才確認有出現；「1fps 剛好漏掉」的解釋 AI 直接接受了，PO 對照 4 秒的 duration 才發現算不通。驗證方法本身的取樣率也要檢查。
 
 **未決・卡住**
-- U1–U5 低 3 項等人決定。
-- 待實測還剩：離線時按返回再立刻重開、離線且 DB 空時旋轉、上方插入整列新 type（MV5 只驗了列內插入）。
-- NOTES 第 1–5 題草稿待人審；第 6 題等時數。
+- 待實測全部完成。
+- NOTES 第 1–6 題草稿待人審；第 6 題已改成 agent 執行時間和訊息數（11-28）。另補「設備拖慢驗證」一點：8GB RAM，模擬器和 Gradle 一起跑就大量 swap，只能排隊；load 高時冷啟動 10–12 秒；模擬器兩次中途消失。
 
 **下一步**
-- 補驗剩下的待實測。
-- PO：NOTES 第 6 題、README 截圖後 commit、更新 HANDOVER。
+- RD-app：段1、段3 已 push（`22e579f`、`2ac096c`）；段2 量測完成；段4 已 push（`2208225`）。目前沒有工作。
+- RD-data：沒有 Do。
+- PO：模擬器排隊 rd-app 先、rd-data 後；人審完 NOTES 後和 devlog、spec 一起 commit；README 截圖後 commit；更新 HANDOVER。
 
 ## 2026-11-26（一面、範圍議定、契約凍結）
 
 **時間**：Phase 0a：18:04–18:09（Do 約 3 分鐘、Judge 約 1.5 分鐘）。Phase 0b：18:12–18:36（含契約修訂與兩輪 Judge）。
 
 **時間分配**（NOTES 第 6 題素材）：面談前的分析和討論當時沒記起訖時間，下表是事後從 AI 對話紀錄的時間戳推算的。兩則訊息相隔不到 20 分鐘就算在工作，所以包含 AI 執行和人閱讀的時間；面談本身、離線讀規格、寫 email 不在內。
+
+> 2026-11-28 更正：這個算法會高估人的投入。人是斷斷續續回來做決定，「相隔不到 20 分鐘」把 agent 自己在跑、人不在的時間也算進去了。NOTES 第 6 題改用 agent 執行時間（實作期至少一個 agent 在跑約 8.4h，各 session 與 subagent 加總約 11.2h）和人打的訊息數（實作期 262 則，面談前 211 則），不再寫人工時數。日曆時間也不用，因為沒在做的日子會被算進去。下表只當成各階段的相對比重參考。
 
 | 階段 | 時間 |
 | --- | --- |

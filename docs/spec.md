@@ -10,8 +10,8 @@
 | --- | --- |
 | 首頁：固定在頂端的 My Pocket、依 type 分組的列表 | 內建資料（seed） |
 | 詳細頁 | 每日更新（B，backlog） |
-| 捕捉／釋放 | 網路恢復的當下自動補抓（backlog） |
-| sync：補缺、中斷後續抓、回前景觸發 | 手動重試按鈕 |
+| 捕捉／釋放 | 手動重試按鈕 |
+| sync：補缺、中斷後續抓、回前景觸發、停在 app 內網路恢復補抓（2026-11-27 追加） | |
 | 重試 interceptor、離線與部分失敗提示 | 151 以外的寶可夢 |
 | contract test 與 NOTES.md | 捕捉機率 |
 | Bonus：Evolves from 可點 |  |
@@ -37,7 +37,7 @@
 | 頂端橫向列出已捕捉，新的在前，可重複，可釋放 | 會議：My Pocket 固定在頂端；在 Pocket 內點寶貝球 = 釋放 | B4、B5 |
 | 依 type 分組、type 依字母、組內依 id，可重複出現 | 規格已明寫 | D1 |
 | 捕捉按鈕 | 會議：寶貝球是按鈕，在圖鑑內點 = 捕捉；一定成功 | 手動 |
-| 資料一到就顯示 | 會議：不做 seed，輕微跳動可接受 → key 錨定加 `animateItem` | 手動（待實測） |
+| 資料一到就顯示 | 會議：不做 seed，輕微跳動可接受 → key 錨定加 `animateItem` | 手動（MV-2 已驗） |
 | 本地 DB 持久化，可更新捕捉狀態 | Room 五張表 | B3 |
 | 減少重複請求，意外中斷後可繼續 | 會議：第 12 隻中斷要能從 12 續抓 → 補缺語意，跳過已完成 | B1、S1、手動 kill |
 | 盡快抓資料 | 回前景觸發；並發 5，detail 先排 | S5 |
@@ -108,8 +108,9 @@ email Q3（資料是否靜態）會議未明確答覆；採靜態假設（補缺
 1. `MainActivity.onStart` → `MainViewModel.onAppForegrounded()` → `RequestSync` → `SyncRepository.requestSync()`。
 2. 一輪在 application scope 執行，同時只有一輪；「哪些要抓」只由 `pendingIds()` 決定。
 3. 狀態經 `SyncRepository.status` → `ObserveSyncStatus` → `HomeViewModel`，推導出 `catalog` 狀態與 `message`。
+4. 停在 app 內網路恢復（2026-11-27 追加，只動 `:app`）：`MainActivity.onStart` 用 `registerDefaultNetworkCallback` 註冊、`onStop` 取消；`onCapabilitiesChanged` 帶 `NET_CAPABILITY_VALIDATED` 時呼叫 `MainViewModel.onNetworkAvailable()`。`MainViewModel` 訂閱 `ObserveSyncStatus`，只有上一輪是 `Finished(_, Offline)` 才 `requestSync()`。理由：註冊當下 callback 會立即回報一次，若無條件觸發，回前景會多跑一輪；`Success` 也會蓋掉還沒顯示的 `PartialFailure`。Manifest 加 `ACCESS_NETWORK_STATE`（一般權限，不用跟使用者要）。
 
-之後加 B（每日更新）只改 `pendingIds()` 的選取條件、加 `fetched_at` 與冷卻，預估 B 本身約 1h，先 A 後 B 只多約 0.3h。
+之後加 B（每日更新）只改 `pendingIds()` 的選取條件、加 `fetched_at` 與冷卻，「哪些要抓只由 `pendingIds()` 判斷」不變；設計見第 4a 輪「B 的設計」。原估 B 約 1h；2026-11-27 rd-data 重估約 2.5–3h，差在 migration 測試與「重抓失敗不計入結果」。
 
 ## 畫面
 
@@ -261,7 +262,7 @@ data class HomeUiState(
     val pocket: List<CapturedPokemon>,
     val sections: List<TypeSection>,
     val catalog: CatalogStatus,
-    val message: UserMessage?,            // null = 沒有要顯示的 Snackbar
+    val message: UserMessage?,            // null = 沒有要顯示的 Snackbar；catalog 是 Loading 時一律 null（2026-11-27 追加）
 )
 sealed interface CatalogStatus {
     data object Loading : CatalogStatus   // catalog 尚未第一次 emit；或 DB 空，且 VM 還沒看過任何 Finished
@@ -288,8 +289,12 @@ sealed interface DetailUiState {
 
 // Activity 範圍：MainActivity.onStart 呼叫
 @HiltViewModel
-class MainViewModel @Inject constructor(private val requestSync: RequestSync) : ViewModel() {
+class MainViewModel @Inject constructor(
+    private val requestSync: RequestSync,
+    observeSyncStatus: ObserveSyncStatus,   // 2026-11-27 追加：網路恢復補抓
+) : ViewModel() {
     fun onAppForegrounded() = requestSync()
+    fun onNetworkAvailable()   // 上一輪 Finished 為 Offline 才 requestSync()，見「Sync」第 4 點
 }
 ```
 
@@ -297,13 +302,13 @@ class MainViewModel @Inject constructor(private val requestSync: RequestSync) : 
 | --- | --- |
 | `Empty(offline = true)` | 「目前離線，連上網路後會自動載入」 |
 | `Empty(offline = false)` | 「暫時無法載入資料，稍後會自動重試」 |
-| `message = Offline` | Snackbar「目前離線，顯示先前的資料」（`Short`。2026-11-27 實測：debug build 在模擬器冷啟動時主執行緒卡頓，4 秒實際只看得到約 2 秒；判斷是開發機資源吃緊，不改） |
+| `message = Offline` | Snackbar「目前離線，連上網路後會自動更新」（`Short`。2026-11-27 實測：debug build 在模擬器冷啟動時主執行緒卡頓，4 秒實際只看得到約 2 秒；判斷是開發機資源吃緊，不改） |
 | `message = PartialFailure` | Snackbar「部分資料未載入，稍後會自動重試」 |
 
 | 決定 | 理由 | 考慮過的替代 |
 | --- | --- | --- |
 | 三條資料流在 VM 合併 | `Loading`／`Empty` 是畫面概念，不屬於 domain；用 VM 單元測試守 | `ObserveHome` use case：只是把 combine 搬進 domain |
-| Snackbar 訊息放進 state，UI 顯示後回報 | 旋轉、背景都不會掉或重複；測試只需斷言 state，不需 Turbine。VM 記 `lastShownRound`：收到 round 比它大的 `Finished` 時立即推進到該 round（`Success` 也推進），不是 `Success` 才產生 message；較新一輪的結果取代尚未顯示的舊 message，`Success` 則清成 `null`；「顯示過了沒」是畫面的事，留在 VM。旋轉會觸發新的一輪，離線時 Snackbar 會再出現一次（那一輪確實又是離線），接受 | `SharedFlow(replay=0)` 會掉；`replay=1` 會重播；`Channel` 取出後被取消會掉 |
+| Snackbar 訊息放進 state，UI 顯示後回報 | 旋轉、背景都不會掉或重複；測試只需斷言 state，不需 Turbine。VM 記 `lastShownRound`：收到 round 比它大的 `Finished` 時立即推進到該 round（`Success` 也推進），不是 `Success` 才產生 message；較新一輪的結果取代尚未顯示的舊 message，`Success` 則清成 `null`；「顯示過了沒」是畫面的事，留在 VM。旋轉會觸發新的一輪，離線時 Snackbar 會再出現一次（那一輪確實又是離線），接受。2026-11-27 追加：`catalog` 是 `Loading` 時 `state.message` 一律為 `null`，待顯示的 message 留在 VM，`catalog` 離開 `Loading` 才放出；理由是離線時 `Finished(Offline)` 幾乎立刻到，列表要等 Room 第一次 emit，實測 6 次都是 Snackbar 先出現，人決定讓列表先出來 | `SharedFlow(replay=0)` 會掉；`replay=1` 會重播；`Channel` 取出後被取消會掉 |
 | Evolves from 前一階段未有 detail（`imageUrl == null`）時不導頁，點了跳 Snackbar | 詳細頁只會收到已有 detail 的 id，`Loading` 不會卡住；Snackbar 讓使用者知道點到了 | 可點＋詳細頁處理「還沒資料」：多一個狀態和等待規則 |
 | sync 由 Activity 範圍的 `MainViewModel` 觸發 | 分層規則沒有例外；前景事件不屬於任何畫面 | Activity 直接注入 use case：繞過 VM；用 `HomeViewModel`：範圍不同會建出第二個實例；`ProcessLifecycleOwner`：新依賴 |
 
@@ -317,7 +322,18 @@ class MainViewModel @Inject constructor(private val requestSync: RequestSync) : 
 ⑤ capture          id PK (UUID), pokemon_id → ① RESTRICT（有 index）, captured_at
 ```
 
-不加 `fetched_at`（A 用不到，加 B 時再加）；entity 不加 `@Serializable`（seed 已取消）。
+不加 `fetched_at`（A 用不到）。
+
+B 的設計（未實作，2026-11-27 定案；實作時才改動本輪凍結內容）：
+- ② 與 ④ 各加 `fetched_at INTEGER NOT NULL DEFAULT 0`（epoch 毫秒，entity 標 `@ColumnInfo(defaultValue = "0")`），由 `RoomSyncStore` 寫入時用注入的 `TimeSource` 填；mapper 與 `DefaultSyncRepository` 不碰時間。
+- schema 1 → 2 用 `AutoMigration(1, 2)`；不加 destructive fallback（會清掉 ⑤ capture）。預設 0 代表升版後全部列為過期、馬上重抓（大多回 304；app 未發布，只影響開發機）。
+- 冷卻 `STALE_AFTER = 24h`，`fetched_at <= now - 24h` 算過期；PokéAPI 回 `max-age=86400`，更短也只會拿到 OkHttp 快取。
+- 只重抓 ② ③ 與 ④；① list 不重抓（範圍固定 1–151，名稱是 slug），⑤ 不受影響。
+- `writeDetail` 在同一個 transaction 依序：刪該 id 的 ③ → upsert ② → upsert ③（type 可能變少）。
+- 重抓失敗不計入 `PartialFailure`：舊資料還在，跳「部分資料未載入」會誤導；那筆維持過期，下次回前景再抓。`SyncResult` 契約不改。
+- 測試：B6 過期邊界（25h／24h 列入、23h 不列）、B7 type 變少、B2b 重抓失敗 rollback、B8 `MigrationTestHelper` v1→v2 capture 還在、S7 只有過期失敗仍是 `Success`、S8 缺的先送。
+
+entity 不加 `@Serializable`（seed 已取消）。
 
 ```kotlin
 // :domain
@@ -328,6 +344,8 @@ data class PendingWork(
     val needList: Boolean,       // ① 是空的
     val detailIds: List<Int>,    // 在 ① 但沒有 ② 的 id，升冪
     val speciesIds: List<Int>,   // 在 ① 但沒有 ④ 的 id，升冪
+    // B 實作時：另列過期的 id（staleDetailIds、staleSpeciesIds，升冪），缺的先送、過期的後送；
+    // 欄位命名由 rd-data 決定（:data internal，不是對外契約）
 )
 suspend fun pendingIds(): PendingWork   // 「哪些要抓」的唯一判斷點
 ```
@@ -458,11 +476,15 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | V6 | VM | JVM fake | status 已是 `Finished(1, Success)`，catalog 還沒第一次 emit | `Loading`；之後 emit 非空 → `Ready`，emit 空 → `Empty(offline = false)` |
 | V7 | VM | JVM fake | Capture 的 repository 寫入丟例外 | 記一筆 warn log；VM 之後仍能正常 Capture／Release |
 | V8 | VM | JVM fake | Release 的 repository 寫入丟例外 | 同上 |
+| V10 | VM | JVM fake | status 已是 `Finished(1, Offline)`，catalog 還沒第一次 emit；之後 catalog emit 非空 | emit 前：`Loading`，`message == null`；emit 後：`Ready`，`message == Offline` |
+| V9 | VM | JVM fake | `MainViewModel`：status 為 `Finished(1, Offline)` 時呼叫 `onNetworkAvailable()`；另兩案 status 為 `Finished(1, Success)`、`Finished(1, PartialFailure)` | Offline：`requestSync` 被呼叫一次；Success、PartialFailure：不呼叫 |
 | U1 | UI | instrumented（Compose） | 詳細頁 `evolvesFrom.imageUrl == null`，點 Evolves from | 不導頁；顯示 Snackbar「資料還在載入，稍後再試」 |
 | U2 | UI | instrumented（Compose） | U1 的 Snackbar 顯示中再點一次 | 不排隊：同時只有一則，不會在第一則消失後再跳一則 |
-| U3 | UI | instrumented（Compose） | 首頁 state 帶 `message = Offline` | 顯示 Snackbar「目前離線，顯示先前的資料」，並回報 `MessageShown` |
+| U3 | UI | instrumented（Compose） | 首頁 state 帶 `message = Offline` | 顯示 Snackbar「目前離線，連上網路後會自動更新」，並回報 `MessageShown` |
 | U4 | UI | instrumented（Compose） | 詳細頁 `species == null`、`species.evolvesFrom == null`、`description == ""` | 依狀態表：佔位、隱藏 Evolves from、隱藏描述 |
 | U5 | UI | instrumented（Compose） | 點卡片上的寶貝球 | 只送出 Capture（該 id），不觸發開詳細頁 |
+| U6a | UI | instrumented（Compose） | `PocketSection` 卡片多到超出一屏，捲到最後；換成第一張是新卡的 pocket、`scrollToNewest = true`（2026-11-30 追加） | 新卡在畫面上；`onScrolledToNewest` 呼叫一次 |
+| U6b | UI | instrumented（Compose） | 同 U6a 捲到最後；拿掉第一張（模擬釋放）、`scrollToNewest = false` | 不捲動：原本可見的卡仍在畫面上；`onScrolledToNewest` 沒被呼叫 |
 
 U1–U5 直接把假的 UI state 傳給 composable，不用 Hilt、不測導頁實作與動畫；改到 `:app` 的 `ui/` 下 composable 的階段跑 `./gradlew :app:connectedDebugAndroidTest`（要先開模擬器）。androidTest 的測試方法名用 `U1_camelCase`（例如 `U1_tappingNotReadyEvolvesFromShowsSnackbarAndDoesNotNavigate`）：DEX 在 minSdk 26 不允許方法名有空格，不能用反引號名稱。
 
@@ -489,18 +511,18 @@ R1–R7 是 RD-data 在 repository 階段補的（2026-11-27 列入），守 rep
 | circuit breaker／429 全域暫停 | 排除 | 以單一請求為單位；一輪只有 303 個請求 |
 | MockWebServer、Robolectric | 排除 | fake 與拆分測試可達同樣覆蓋 |
 | 永久性失敗提示使用者回報 | 排除 | MVP 只記 log；正式產品改接自動回報（Crashlytics non-fatal） |
-| 每日更新（B） | backlog | 排在 Bonus 後；切入點 `pendingIds()` 已留。屆時 `writeDetail` 要在同一個 transaction 先刪該 id 的舊 type 再寫（補缺語意下只寫一次，目前不刪） |
-| 停在 app 內時網路恢復立刻補抓 | backlog | 需監聽網路或 WorkManager |
+| 每日更新（B） | backlog（設計已定） | 見第 4a 輪「B 的設計」。2026-11-27 曾拉進來，人評估後只寫設計：面試重點在 API 排程，B 的份量主要在 migration，2.5–3h 且要改凍結契約 |
+| 停在 app 內時網路恢復立刻補抓 | 已做（2026-11-27 拉進來） | 見「Sync」第 4 點；用 `ConnectivityManager` callback，不用 WorkManager（只在前景需要） |
 | 點不可點的 Evolves from 時提示「資料還在載入，稍後再試」 | 已做（2026-11-27 拉進來） | 見「畫面」詳細頁狀態表；Judge mutation 改成「點了不導頁、跳 Snackbar」 |
 | list 永久性失敗時提示使用者 | backlog | 目前照「永久性失敗不影響結果」，本輪為 `Success`，首頁空白且沒有提示；PokéAPI 靜態託管、URL 固定，機率低。要提示需在 `SyncResult` 加值（改契約） |
-| flavor\_text 的 Unicode 空白（NBSP U+00A0、`\u000B` 等） | backlog（known issue） | 正規化只處理空白、`\t`、`\r`、`\n`、`\f`，其他 Unicode 空白原樣保留。抽查 1、5、6、25、122、150 號的第一筆英文描述都沒有這些字元，目前沒有實際影響。要做時用 `Char.isWhitespace()` 逐字判斷，不用 regex 的 `(?U)`，JVM 與 Android（ICU）行為可能不同 [待確認] |
+| flavor\_text 的 Unicode 空白（NBSP U+00A0、`\u000B` 等） | backlog（known issue） | 正規化只處理空白、`\t`、`\r`、`\n`、`\f`，其他 Unicode 空白原樣保留。抽查 1、5、6、25、122、150 號的第一筆英文描述都沒有這些字元，目前沒有實際影響；最壞只是畫面上多一格空白。2026-11-27 曾拉進來，人評估後撤回。要做時用 `Char.isWhitespace()` 逐字判斷，不用 regex 的 `(?U)`，JVM 與 Android（ICU）行為可能不同 [待確認] |
 
 ## 待實測
 
-- [ ] 列表捲在中段時，上方插入新的 type 列（含 index 0），key 錨定的實際表現
+- [x] 列表捲在中段時，上方插入新的 type 列（含 index 0），key 錨定的實際表現（MV-2）：Bug 整列補抓進畫面外上方的 index 0，逐格比對錄影，可見列垂直位移全程 0px；列內在 scroll 0 插入時，原本可見的項目會往右移一格（spec 未規定，接受）
 - [x] `flavor_text` 的 `\f`、`\n` 要怎麼轉換才符合 mock（對照 Charizard、Charmeleon）：`\f` 顯示成空白、`\n` 保留換行，見 mapper 表「描述」
-- [ ] sync 進行中 `adb shell am kill`，重開後確認不重抓已完成的
-- [ ] 首次開 app 開飛航模式，再關掉並切回 app
-- [ ] 離線時按返回離開、立刻重開 app：不應出現上一次的舊 Snackbar（驗證「HomeViewModel 晚於 onStart 建立」的前提）
-- [ ] 離線、DB 空時旋轉：不閃 `Loading`；Snackbar 再出現一次屬預期
-- [ ] sync log 中沒有 OkHttp 連線洩漏警告
+- [x] sync 進行中 `adb shell am kill`，重開後確認不重抓已完成的（MV1；`am kill` 對剛進背景的 app 無效，改用 `kill -9`）
+- [x] 首次開 app 開飛航模式，再關掉並切回 app（MV3）
+- [x] 離線時按返回離開、立刻重開 app：不應出現上一次的舊 Snackbar（驗證「HomeViewModel 晚於 onStart 建立」的前提）（MV-2，DB 空與有資料都驗）
+- [x] 離線、DB 空時旋轉：不閃 `Loading`；Snackbar 再出現一次屬預期（MV-2）
+- [x] sync log 中沒有 OkHttp 連線洩漏警告（MV4；OkHttp 要等 GC 才印，只算弱證據）
