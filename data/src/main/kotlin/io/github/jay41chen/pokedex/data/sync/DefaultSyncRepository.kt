@@ -13,7 +13,9 @@ import io.github.jay41chen.pokedex.domain.model.SyncStatus
 import io.github.jay41chen.pokedex.domain.repository.SyncRepository
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.TimeSource as MonotonicTimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -53,20 +55,32 @@ internal class DefaultSyncRepository(
         }
         // Cancellation propagates through Retrofit suspend functions to the OkHttp call (spec round 4b).
         // The application scope is only cancelled when the process ends; not handled separately.
+        val round = previousRound + 1
         scope.launch {
+            val mark = MonotonicTimeSource.Monotonic.markNow()
+            val state = RoundState()
+            logger.info { "round=$round start" }
             // The finally block guarantees status is written back to Finished however the block ends
             // (including cancellation and Error), per spec round 4b: status must never stay in Running.
             var result: SyncResult = SyncResult.PartialFailure
+            var suffix = ""
             try {
-                result = runRound()
+                result = runRound(round, state)
             } catch (e: CancellationException) {
+                suffix = " cancelled=true"
                 throw e
             } catch (e: Exception) {
                 // Unexpected exceptions (pendingIds, isOnline, reporter, ...) must not leave status stuck
                 // in Running. Missing data stays in pendingIds and is fetched on the next foreground.
-                logger.warn("Sync round failed unexpectedly", e)
+                logger.warn("round=$round failed unexpectedly", e)
+                suffix = " error=${e.javaClass.simpleName}"
             } finally {
-                _status.value = SyncStatus.Finished(previousRound + 1, result)
+                _status.value = SyncStatus.Finished(round, result)
+                logger.info {
+                    "round=$round end result=${result::class.simpleName} ok=${state.ok.get()} " +
+                        "transient=${state.transient.get()} permanent=${state.permanent.get()} " +
+                        "writeFail=${state.writeFail.get()} ms=${mark.elapsedNow().inWholeMilliseconds}$suffix"
+                }
             }
         }
     }
@@ -86,12 +100,20 @@ internal class DefaultSyncRepository(
     private class RoundState {
         val transientFailure = AtomicBoolean(false)
         val localWriteFailure = AtomicBoolean(false)
+        val ok = AtomicInteger(0)
+        val transient = AtomicInteger(0)
+        val permanent = AtomicInteger(0)
+        val writeFail = AtomicInteger(0)
     }
 
-    private suspend fun runRound(): SyncResult {
+    private suspend fun runRound(round: Long, state: RoundState): SyncResult {
         if (!connectivity.isOnline()) return SyncResult.Offline
 
         var pending = store.pendingIds()
+        logger.info {
+            "round=$round pending list=${pending.needList} detail=${pending.detailIds.size} " +
+                "species=${pending.speciesIds.size}"
+        }
         if (pending.needList) {
             val limit = PokemonScope.MAX_ID
             val entities = try {
@@ -101,9 +123,15 @@ internal class DefaultSyncRepository(
             } catch (e: Exception) {
                 return when (classify(e)) {
                     Kind.Offline -> SyncResult.Offline
-                    Kind.Transient -> SyncResult.PartialFailure
+                    Kind.Transient -> {
+                        logger.warn("round=$round transient url=${PokeApiUrls.list(limit)}", e)
+                        state.transient.incrementAndGet()
+                        SyncResult.PartialFailure
+                    }
                     Kind.Permanent -> {
-                        safeReport(PokeApiUrls.list(limit), e)
+                        state.permanent.incrementAndGet()
+                        logger.info { "round=$round permanent url=${PokeApiUrls.list(limit)}" }
+                        safeReport(round, PokeApiUrls.list(limit), e)
                         // Per spec (PO confirmed): permanent failures don't affect the result, so a list
                         // failure with no data still returns Success. Listed in the backlog.
                         SyncResult.Success
@@ -115,10 +143,13 @@ internal class DefaultSyncRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger.warn("List write failed", e)
+                logger.warn("round=$round list write failed", e)
+                state.writeFail.incrementAndGet()
                 return SyncResult.PartialFailure
             }
+            state.ok.incrementAndGet()
             pending = store.pendingIds()
+            logger.info { "round=$round pending detail=${pending.detailIds.size} species=${pending.speciesIds.size}" }
         }
 
         val queue = Channel<Job>(Channel.UNLIMITED)
@@ -126,11 +157,10 @@ internal class DefaultSyncRepository(
         pending.speciesIds.forEach { queue.trySend(Job.Species(it)) }
         queue.close()
 
-        val state = RoundState()
         try {
             coroutineScope {
                 repeat(WORKER_COUNT) {
-                    launch { for (job in queue) process(job, state) }
+                    launch { for (job in queue) process(round, job, state) }
                 }
             }
         } catch (_: OfflineAbort) {
@@ -143,25 +173,25 @@ internal class DefaultSyncRepository(
         }
     }
 
-    private suspend fun process(job: Job, state: RoundState) {
+    private suspend fun process(round: Long, job: Job, state: RoundState) {
         when (job) {
             is Job.Detail -> {
-                val (detail, types) = fetch(PokeApiUrls.pokemon(job.id), state) {
+                val (detail, types) = fetch(round, PokeApiUrls.pokemon(job.id), state) {
                     api.pokemon(job.id).toEntities(job.id)
                 } ?: return
-                write(state) { store.writeDetail(detail, types) }
+                write(round, state) { store.writeDetail(detail, types) }
             }
             is Job.Species -> {
-                val species = fetch(PokeApiUrls.species(job.id), state) {
+                val species = fetch(round, PokeApiUrls.species(job.id), state) {
                     api.species(job.id).toEntity(job.id)
                 } ?: return
-                write(state) { store.writeSpecies(species) }
+                write(round, state) { store.writeSpecies(species) }
             }
         }
     }
 
     /** Fetch + convert. Returns null if this job failed (already classified and recorded). */
-    private suspend fun <T> fetch(url: String, state: RoundState, block: suspend () -> T): T? =
+    private suspend fun <T> fetch(round: Long, url: String, state: RoundState, block: suspend () -> T): T? =
         try {
             block()
         } catch (e: CancellationException) {
@@ -170,10 +200,15 @@ internal class DefaultSyncRepository(
             when (classify(e)) {
                 Kind.Offline -> throw OfflineAbort()
                 Kind.Transient -> {
-                    logger.warn("Transient failure for $url", e)
+                    logger.warn("round=$round transient url=$url", e)
                     state.transientFailure.set(true)
+                    state.transient.incrementAndGet()
                 }
-                Kind.Permanent -> safeReport(url, e)
+                Kind.Permanent -> {
+                    state.permanent.incrementAndGet()
+                    logger.info { "round=$round permanent url=$url" }
+                    safeReport(round, url, e)
+                }
             }
             null
         }
@@ -182,14 +217,16 @@ internal class DefaultSyncRepository(
      * A failed write leaves no row, so the id stays in pendingIds and is re-fetched the next time
      * the app returns to the foreground. No buffer.
      */
-    private suspend fun write(state: RoundState, block: suspend () -> Unit) {
+    private suspend fun write(round: Long, state: RoundState, block: suspend () -> Unit) {
         try {
             block()
+            state.ok.incrementAndGet()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.warn("Store write failed", e)
+            logger.warn("round=$round store write failed", e)
             state.localWriteFailure.set(true)
+            state.writeFail.incrementAndGet()
         }
     }
 
@@ -197,13 +234,13 @@ internal class DefaultSyncRepository(
      * The reporter only does side work such as logging or clearing caches. Its failure must not abort
      * the round or make the result worse.
      */
-    private fun safeReport(url: String, cause: Exception) {
+    private fun safeReport(round: Long, url: String, cause: Exception) {
         try {
             reporter.report(url, cause)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.warn("Failure reporter failed for $url", e)
+            logger.warn("round=$round failure reporter failed for $url", e)
         }
     }
 

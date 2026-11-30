@@ -25,6 +25,17 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    buildTypes {
+        // -PsyncLog=true|false toggles PokedexSync sync/retry logs and OkHttp BASIC request logs (OkHttp's own logcat tag).
+        // Default: on for debug only.
+        debug {
+            buildConfigField("boolean", "SYNC_LOG", providers.gradleProperty("syncLog").getOrElse("true").toBoolean().toString())
+        }
+        release {
+            buildConfigField("boolean", "SYNC_LOG", providers.gradleProperty("syncLog").getOrElse("false").toBoolean().toString())
+        }
+    }
 }
 
 ksp {

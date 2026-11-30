@@ -1,5 +1,6 @@
 package io.github.jay41chen.pokedex.data.remote
 
+import io.github.jay41chen.pokedex.data.logging.DataLogger
 import java.io.IOException
 import kotlin.random.Random
 import okhttp3.Interceptor
@@ -12,37 +13,61 @@ import okhttp3.Response
  * that is already sleeping sleeps to the end (up to about 6 seconds). The cancel check at the
  * top of the next attempt then stops it, so it never sends the next request.
  */
-internal class RetryInterceptor(private val sleeper: Sleeper) : Interceptor {
+internal class RetryInterceptor(
+    private val sleeper: Sleeper,
+    private val logger: DataLogger,
+) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         var attempt = 1
+        val url = chain.request().url.toString()
         while (true) {
             checkCanceled(chain)
             val response = try {
                 chain.proceed(chain.request())
             } catch (e: IOException) {
-                if (chain.call().isCanceled() || attempt >= MAX_ATTEMPTS) throw e
-                wait(chain, backoffMillis(attempt))
+                if (chain.call().isCanceled()) throw e
+                if (attempt >= MAX_ATTEMPTS) {
+                    logger.info { "retry exhausted url=$url attempts=$MAX_ATTEMPTS error=${e.javaClass.simpleName}" }
+                    throw e
+                }
+                val waitMs = backoffMillis(attempt)
+                logger.info { "retry url=$url attempt=${attempt + 1} error=${e.javaClass.simpleName} waitMs=$waitMs" }
+                wait(chain, waitMs)
                 attempt++
                 continue
             }
 
             val code = response.code
             val retryable = isRetryableHttpCode(code)
-            if (!retryable || attempt >= MAX_ATTEMPTS) return response
+            if (!retryable) return response
+            if (attempt >= MAX_ATTEMPTS) {
+                logger.info { "retry exhausted url=$url attempts=$MAX_ATTEMPTS status=$code" }
+                return response
+            }
 
             val waitMillis = if (code == 429) {
                 val seconds = response.header("Retry-After")?.toLongOrNull()?.takeIf { it >= 0 }
                 when {
                     seconds == null -> {
                         // [待確認] 缺 Retry-After、非整數或負數時照一般退避，spec 未規定
-                        backoffMillis(attempt)
+                        backoffMillis(attempt).also { ms ->
+                            logger.info { "retry url=$url attempt=${attempt + 1} status=$code waitMs=$ms" }
+                        }
                     }
-                    seconds > MAX_RETRY_AFTER_SECONDS -> return response
-                    else -> seconds * 1000
+                    seconds > MAX_RETRY_AFTER_SECONDS -> {
+                        logger.info { "retry giveup url=$url status=429 retryAfterS=$seconds" }
+                        return response
+                    }
+                    else -> {
+                        logger.info { "retry url=$url attempt=${attempt + 1} status=429 retryAfterS=$seconds" }
+                        seconds * 1000
+                    }
                 }
             } else {
-                backoffMillis(attempt)
+                backoffMillis(attempt).also { ms ->
+                    logger.info { "retry url=$url attempt=${attempt + 1} status=$code waitMs=$ms" }
+                }
             }
             response.close()
             wait(chain, waitMillis)

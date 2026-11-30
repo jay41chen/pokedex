@@ -4,6 +4,7 @@ import io.github.jay41chen.pokedex.data.local.entity.PokemonDetailEntity
 import io.github.jay41chen.pokedex.data.local.entity.PokemonEntity
 import io.github.jay41chen.pokedex.data.local.entity.PokemonSpeciesEntity
 import io.github.jay41chen.pokedex.data.local.entity.PokemonTypeEntity
+import io.github.jay41chen.pokedex.data.logging.DataLogger
 import io.github.jay41chen.pokedex.data.remote.PokeApi
 import io.github.jay41chen.pokedex.data.remote.dto.PokemonDto
 import io.github.jay41chen.pokedex.data.remote.dto.PokemonListDto
@@ -144,5 +145,16 @@ internal class FakePokeApi : PokeApi {
             speciesFailures[id]?.let { throw it() }
             PokemonSpeciesDto(evolvesFromSpecies = null, flavorTextEntries = emptyList())
         }
+    }
+}
+
+/** Records info and warn lines in order (warn as "WARN <message>"). */
+internal class RecordingLogger : DataLogger {
+    val lines: MutableList<String> = CopyOnWriteArrayList()
+    override fun warn(message: String, cause: Throwable?) {
+        lines += "WARN $message"
+    }
+    override fun info(message: () -> String) {
+        lines += message()
     }
 }

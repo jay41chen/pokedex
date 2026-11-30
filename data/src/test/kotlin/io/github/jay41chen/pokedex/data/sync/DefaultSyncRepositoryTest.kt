@@ -1,7 +1,6 @@
 @file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 package io.github.jay41chen.pokedex.data.sync
 
-import io.github.jay41chen.pokedex.data.logging.DataLogger
 import io.github.jay41chen.pokedex.data.remote.PokeApiUrls
 import io.github.jay41chen.pokedex.data.remote.dto.PokemonListDto
 import io.github.jay41chen.pokedex.domain.model.SyncResult
@@ -29,11 +28,12 @@ import org.junit.Test
 class DefaultSyncRepositoryTest {
 
     private class Env(scope: kotlinx.coroutines.CoroutineScope) {
+        val logger = RecordingLogger()
         val api = FakePokeApi()
         val store = FakeSyncStore()
         val connectivity = FakeConnectivity()
         val reporter = FakeReporter()
-        val repo = DefaultSyncRepository(api, store, connectivity, reporter, scope, DataLogger { _, _ -> })
+        val repo = DefaultSyncRepository(api, store, connectivity, reporter, scope, logger)
     }
 
     private val ids = (1..151).toList()
@@ -321,7 +321,7 @@ class DefaultSyncRepositoryTest {
                 val gate = CompletableDeferred<Unit>()
                 api.listGate = gate
                 api.listResult = { PokemonListDto(emptyList()) }
-                val repo = DefaultSyncRepository(api, FakeSyncStore(), FakeConnectivity(), FakeReporter(), scope, DataLogger { _, _ -> })
+                val repo = DefaultSyncRepository(api, FakeSyncStore(), FakeConnectivity(), FakeReporter(), scope, RecordingLogger())
 
                 val start = CountDownLatch(1)
                 val threads = List(8) {
@@ -344,5 +344,92 @@ class DefaultSyncRepositoryTest {
                 scope.cancel()
             }
         }
+    }
+
+    private fun Env.listOf1() {
+        api.listResult = { PokemonListDto(listOf(PokemonListDto.Item("p1", "https://pokeapi.co/api/v2/pokemon/1/"))) }
+    }
+
+    @Test
+    fun `L1 success round logs start pending and end`() = runTest {
+        val e = env()
+        e.listOf1()
+        e.repo.requestSync()
+        advanceUntilIdle()
+        val l = e.logger.lines
+        assertEquals("round=1 start", l[0])
+        assertEquals("round=1 pending list=true detail=0 species=0", l[1])
+        assertEquals("round=1 pending detail=1 species=1", l[2])
+        assertTrue(l[3], l[3].startsWith("round=1 end result=Success ok=3 transient=0 permanent=0 writeFail=0 ms="))
+        assertEquals(4, l.size)
+    }
+
+    @Test
+    fun `L2 second round after everything fetched makes zero requests`() = runTest {
+        val e = env()
+        e.listOf1()
+        e.repo.requestSync()
+        advanceUntilIdle()
+        e.logger.lines.clear()
+        e.repo.requestSync()
+        advanceUntilIdle()
+        val l = e.logger.lines
+        assertEquals("round=2 start", l[0])
+        assertEquals("round=2 pending list=false detail=0 species=0", l[1])
+        assertTrue(l[2], l[2].startsWith("round=2 end result=Success ok=0 transient=0 permanent=0 writeFail=0 ms="))
+    }
+
+    @Test
+    fun `L3 offline at start logs start and end Offline`() = runTest {
+        val e = env()
+        e.connectivity.online = false
+        e.repo.requestSync()
+        advanceUntilIdle()
+        val l = e.logger.lines
+        assertEquals(2, l.size)
+        assertEquals("round=1 start", l[0])
+        assertTrue(l[1], l[1].startsWith("round=1 end result=Offline ok=0 transient=0 permanent=0 writeFail=0 ms="))
+    }
+
+    @Test
+    fun `L4 mixed transient and permanent`() = runTest {
+        val e = env()
+        e.api.detailFailures[7] = { httpException(503) }
+        e.api.detailFailures[8] = { httpException(404) }
+        e.repo.requestSync()
+        advanceUntilIdle()
+        val l = e.logger.lines
+        assertTrue(l.toString(), "WARN round=1 transient url=${PokeApiUrls.pokemon(7)}" in l)
+        assertTrue(l.toString(), "round=1 permanent url=${PokeApiUrls.pokemon(8)}" in l)
+        val end = l.last()
+        assertTrue(end, end.startsWith("round=1 end result=PartialFailure ok="))
+        assertTrue(end, " transient=1 permanent=1 writeFail=0 ms=" in end)
+    }
+
+    @Test
+    fun `L4b store write failure counts writeFail not ok`() = runTest {
+        val e = env()
+        e.store.failDetailWrite(7)
+        e.repo.requestSync()
+        advanceUntilIdle()
+        val l = e.logger.lines
+        assertTrue(l.toString(), "WARN round=1 store write failed" in l)
+        val end = l.last()
+        // ok = 1 list write + 151 details + 151 species - 1 failed detail write = 302
+        assertTrue(end, end.startsWith("round=1 end result=PartialFailure ok=302 transient=0 permanent=0 writeFail=1 ms="))
+    }
+
+    @Test
+    fun `L5 cancellation mid-round logs cancelled`() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val e = Env(scope)
+        e.api.listGate = CompletableDeferred()
+        e.repo.requestSync()
+        advanceUntilIdle()
+        scope.cancel()
+        advanceUntilIdle()
+        val end = e.logger.lines.last()
+        assertTrue(end, end.startsWith("round=1 end result=PartialFailure "))
+        assertTrue(end, end.endsWith(" cancelled=true"))
     }
 }

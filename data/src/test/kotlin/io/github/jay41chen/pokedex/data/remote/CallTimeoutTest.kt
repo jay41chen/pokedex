@@ -35,7 +35,7 @@ class CallTimeoutTest {
         }
         val client = OkHttpClient.Builder()
             .callTimeout(100, TimeUnit.MILLISECONDS)
-            .addInterceptor(RetryInterceptor { Thread.sleep(200) })
+            .addInterceptor(RetryInterceptor({ Thread.sleep(200) }, io.github.jay41chen.pokedex.data.logging.DataLogger { _, _ -> }))
             .addInterceptor(shortCircuit)
             .build()
 

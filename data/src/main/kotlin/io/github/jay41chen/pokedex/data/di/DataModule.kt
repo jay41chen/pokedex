@@ -18,6 +18,7 @@ import io.github.jay41chen.pokedex.data.local.dao.PokemonDao
 import io.github.jay41chen.pokedex.data.local.dao.SyncDao
 import io.github.jay41chen.pokedex.data.logging.AndroidDataLogger
 import io.github.jay41chen.pokedex.data.logging.DataLogger
+import io.github.jay41chen.pokedex.data.logging.WarnOnlyDataLogger
 import io.github.jay41chen.pokedex.data.remote.AndroidConnectivityChecker
 import io.github.jay41chen.pokedex.data.remote.CacheEvictingReporter
 import io.github.jay41chen.pokedex.data.remote.PokeApi
@@ -61,7 +62,7 @@ internal object DataModule {
 
     @Provides
     @Singleton
-    fun dataLogger(): DataLogger = AndroidDataLogger
+    fun dataLogger(): DataLogger = if (BuildConfig.SYNC_LOG) AndroidDataLogger else WarnOnlyDataLogger
 
     // [待確認] The cache size (20 MB) is a guess.
     @Provides
@@ -71,13 +72,13 @@ internal object DataModule {
 
     @Provides
     @Singleton
-    fun okHttpClient(cache: Cache, @ApplicationContext context: Context): OkHttpClient =
+    fun okHttpClient(cache: Cache, @ApplicationContext context: Context, logger: DataLogger): OkHttpClient =
         OkHttpClient.Builder()
             .cache(cache)
-            .addInterceptor(RetryInterceptor(ThreadSleeper))
+            .addInterceptor(RetryInterceptor(ThreadSleeper, logger))
             // After RetryInterceptor so that every attempt is logged.
             .apply {
-                if (BuildConfig.DEBUG) {
+                if (BuildConfig.SYNC_LOG) {
                     addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
                 }
             }

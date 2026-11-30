@@ -1,5 +1,6 @@
 package io.github.jay41chen.pokedex.data.remote
 
+import io.github.jay41chen.pokedex.data.sync.RecordingLogger
 import java.io.IOException
 import okhttp3.Call
 import okhttp3.Interceptor
@@ -68,9 +69,10 @@ class RetryInterceptorTest {
     }
 
     private class Fixture(steps: List<Step>, val sleeper: FakeSleeper = FakeSleeper()) {
+        val logger = RecordingLogger()
         val responder = Scripted(steps)
         val client = OkHttpClient.Builder()
-            .addInterceptor(RetryInterceptor(sleeper))
+            .addInterceptor(RetryInterceptor(sleeper, logger))
             .addInterceptor(responder)
             .build()
 
@@ -228,5 +230,68 @@ class RetryInterceptorTest {
         assertEquals(1, f.sleeper.sleeps.size)
         assertTrue(f.sleeper.sleeps[0] in 500..1500)
         assertTrue(f.responder.bodies[0].closed)
+    }
+
+    @Test
+    fun `L6a 503 four times logs three retries then exhausted`() {
+        val f = Fixture(List(4) { ok(503) })
+        f.newCall().execute().close()
+        val u = "http://localhost/test"
+        val l = f.logger.lines
+        assertEquals(4, l.size)
+        for (n in 2..4) {
+            assertTrue(l[n - 2], l[n - 2].startsWith("retry url=$u attempt=$n status=503 waitMs="))
+        }
+        assertEquals("retry exhausted url=$u attempts=4 status=503", l[3])
+    }
+
+    @Test
+    fun `L6b 429 Retry-After 10 logs giveup`() {
+        val f = Fixture(listOf(Step.Reply(429, "10")))
+        f.newCall().execute().close()
+        assertEquals(listOf("retry giveup url=http://localhost/test status=429 retryAfterS=10"), f.logger.lines)
+    }
+
+    @Test
+    fun `L6c 429 Retry-After 2 logs retry with retryAfterS`() {
+        val f = Fixture(listOf(Step.Reply(429, "2"), ok(200)))
+        f.newCall().execute().close()
+        assertEquals(listOf("retry url=http://localhost/test attempt=2 status=429 retryAfterS=2"), f.logger.lines)
+    }
+
+    @Test
+    fun `L6d IOException then success logs error name`() {
+        val f = Fixture(listOf(Step.Fail, ok(200)))
+        f.newCall().execute().close()
+        assertEquals(1, f.logger.lines.size)
+        assertTrue(
+            f.logger.lines[0],
+            f.logger.lines[0].startsWith("retry url=http://localhost/test attempt=2 error=IOException waitMs="),
+        )
+    }
+
+    @Test
+    fun `L6e IOException four times logs exhausted`() {
+        val f = Fixture(List(4) { Step.Fail })
+        try {
+            f.newCall().execute().close()
+            fail("expected IOException")
+        } catch (_: IOException) {
+        }
+        assertEquals("retry exhausted url=http://localhost/test attempts=4 error=IOException", f.logger.lines.last())
+    }
+
+    @Test
+    fun `L6f canceled call stops logging`() {
+        val f = Fixture(listOf(Step.Reply(429, "2"), ok(200)))
+        val call = f.newCall()
+        f.sleeper.onSleep = { call.cancel() }
+        try {
+            call.execute().close()
+            fail("expected IOException")
+        } catch (_: IOException) {
+        }
+        // The retry line is logged before wait(); known accepted behavior.
+        assertEquals(listOf("retry url=http://localhost/test attempt=2 status=429 retryAfterS=2"), f.logger.lines)
     }
 }

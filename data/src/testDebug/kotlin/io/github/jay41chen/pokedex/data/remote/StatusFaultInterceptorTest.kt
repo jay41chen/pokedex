@@ -1,5 +1,6 @@
 package io.github.jay41chen.pokedex.data.remote
 
+import io.github.jay41chen.pokedex.data.logging.DataLogger
 import java.io.File
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -50,7 +51,7 @@ class StatusFaultInterceptorTest {
 
     private fun client(file: File, terminal: Terminal, sleeper: Sleeper? = null): OkHttpClient =
         OkHttpClient.Builder()
-            .apply { if (sleeper != null) addInterceptor(RetryInterceptor(sleeper)) }
+            .apply { if (sleeper != null) addInterceptor(RetryInterceptor(sleeper, DataLogger { _, _ -> })) }
             .addInterceptor { chain -> attempts++; chain.proceed(chain.request()) }
             .addInterceptor(StatusFaultInterceptor(file))
             .addInterceptor(terminal)
