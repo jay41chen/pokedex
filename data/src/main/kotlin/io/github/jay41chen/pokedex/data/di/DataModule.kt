@@ -81,7 +81,12 @@ internal object DataModule {
                     addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
                 }
             }
-            .apply { faultInjectionInterceptors(context).forEach { addNetworkInterceptor(it) } }
+            .apply {
+                val faults = faultInjectionInterceptors(context)
+                // Inside RetryInterceptor and after logging: every faked attempt is retried and logged.
+                faults.application.forEach { addInterceptor(it) }
+                faults.network.forEach { addNetworkInterceptor(it) }
+            }
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
 

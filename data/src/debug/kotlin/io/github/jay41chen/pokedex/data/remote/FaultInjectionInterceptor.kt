@@ -17,15 +17,16 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * original body. Otherwise BridgeInterceptor would try to gunzip "{}" and throw an IOException,
  * which is transient, not permanent.
  *
- * The file is read on every request (one full URL per line), so it can be toggled via
- * `adb shell run-as` without restarting the app.
+ * Only acts on URL-only lines (`<full URL>`); a line with a status code (`<full URL> 503`) is
+ * handled by [StatusFaultInterceptor] and does not corrupt the body. The file is read on every
+ * request, so it can be toggled via `adb shell run-as` without restarting the app.
  */
 internal class FaultInjectionInterceptor(private val faultFile: File) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val response = chain.proceed(request)
-        if (request.url.toString() !in readFaultUrls()) return response
+        if (request.url.toString() !in FaultRules.read(faultFile).corruptUrls) return response
 
         val original = response.body
         val corrupted = "{}".toResponseBody(original.contentType())
@@ -36,15 +37,4 @@ internal class FaultInjectionInterceptor(private val faultFile: File) : Intercep
             .body(corrupted)
             .build()
     }
-
-    private fun readFaultUrls(): Set<String> =
-        try {
-            if (faultFile.exists()) {
-                faultFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            } else {
-                emptySet()
-            }
-        } catch (_: Exception) {
-            emptySet()
-        }
 }

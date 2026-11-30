@@ -71,4 +71,13 @@ class FaultInjectionInterceptorTest {
             assertEquals("original", r.body.string())
         }
     }
+
+    @Test
+    fun `FI4 status line does not corrupt body`() {
+        val file = tmp.newFile("fault_urls.txt").apply { writeText("$url 503\n") }
+        call(file).use { r ->
+            assertEquals("original", r.body.string())
+            assertEquals("gzip", r.header("Content-Encoding"))
+        }
+    }
 }
