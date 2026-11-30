@@ -68,6 +68,13 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     ksp(libs.hilt.android.compiler)
 
+    // 讓 annotation-experimental 跟 :data 和 runtime classpath 同版本；
+    // 1.3.1 的 opt-in lint 檢查會誤報 kotlinx.serialization 產生的 $serializer。
+    // 用 constraint 而不是依賴：我們的程式碼沒有用到這個 library。
+    constraints {
+        implementation(libs.androidx.annotation.experimental)
+    }
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
