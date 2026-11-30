@@ -1,14 +1,36 @@
 # Devlog
 
+每天一則，新的在最上面。每則先看摘要；起訖時間、Judge 的 mutation、逐項決定都收在「細節」裡。
+
+「時間」是 agent 實際在跑的時間：從 session log 算，每個回合從收到訊息（我打的或其他 session 傳來的）算到最後一個動作，等我回覆的時間不算，超過 30 分鐘的空檔切開；平行的 session 只算一次。它不是我自己的工時，我的時數量不到（見 NOTES 第 6 題）。
+
+| 日期 | 時間 | 一句話 |
+| --- | --- | --- |
+| 11-30 | 約 1.1h（到 12:30） | fault injection 能回 503／429，加上 sync log，模擬器驗證補抓流程 |
+| 11-27 | 約 6.6h | 兩個 module 接起來，app 第一次完整跑起來；模擬器抓到 2 個 bug |
+| 11-26 | 約 2.2h | 面談、契約凍結、Phase 0，兩個 RD 平行做完核心邏輯和畫面 |
+
 ## 2026-11-30（NOTES 審稿、U6、fault injection 狀態碼、sync log）
 
-**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒）。sync log（A）：RD-data Do 約 12:00–12:02、Judge 約 12:03–12:06，修 low 約 12:20–12:28；RD-app 12:00–12:05（含等 Gradle）。
+**時間**：agent 約 1.1h（到 12:30）
+
+- debug 版可以讓指定 URL 回 503／429，在模擬器上重現「一直失敗 → PartialFailure → 下一輪只補那一筆」。
+- 加上 `PokedexSync` log：每一輪的開始／結束、重試、觸發來源，debug 預設開、release 預設關。
+- 補了 Pocket 捲動的 UI 測試（U6）；NOTES 第 1–6 題審完稿。
+- Judge 抓到：`assertIsDisplayed` 只要部分可見就會過，`getBoundsInRoot` 被裁切後量不出畫面外，改用 unclipped bounds。
+- 決定不修：補抓回來排在列首的寶可夢會落在畫面外，寫成 known issue。
+
+<details>
+<summary>細節</summary>
+
+**花了多久**：RD-app U6 11:32–11:46。RD-data B：Do 約 11:50–11:52、Judge 約 11:52–11:53（subagent 實際執行 77 秒、89 秒）。sync log（A）：RD-data 11:56–12:08（Do、Judge、修 low、複審；沒有各段的精確起訖）；RD-app 12:00–12:05（含等 Gradle）。模擬器手動驗證 12:10–12:13；RD-app 第一次 sync 檢查 12:25–12:28。
 
 **完成**
 - NOTES 第 1–6 題審稿：PO 改措辭；使用者改第 1 題（程式碼與測試全由 Claude 寫，決定都是自己做的）、第 2–4 題補上取捨與理由。
 - Pocket 捲動 UI 測試 U6a、U6b（test(app): add Compose UI tests U6a-U6b for scrolling Pocket back to the newest card `394fd61`），正式程式碼沒改。
 - debug 的 fault injection 可以回 HTTP 狀態碼（feat(data): let debug fault injection return HTTP status codes `e71a7e1`）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:Retry-After 秒數]]`，release 不變；`:data` 單元測試 59 → 71。
 - sync log，tag `PokedexSync`（feat(data): add structured PokedexSync logs for sync rounds and retries `9a37f81`；`:app` 的 trigger log：feat(app): log sync triggers under PokedexSync behind the syncLog property `fb4356a`）：每輪的 start／pending／end（含取消與意外例外）、retry／giveup／exhausted、foreground／network 觸發。`:data` 71 → 83、`:app` 25 個，全過。
+- 模擬器手動驗證（`fb4356a` 的 debug build），4 步都符合預期：開 app 時 `:app` 和 `:data` 都印出 info log；對 `/pokemon/25` 注入 503 → 3 次 retry → `retry exhausted` → `PartialFailure ok=302`；拿掉 fault 回前景 → `pending detail=1` → 只重抓 25 號 → `Success ok=1`（387ms）；同步中網路恢復被略過（`action=skip status=Running`）。
 - spec 加 F1–F5、L1–L9（含 L4b、L6f）；spec 瘦身（拿掉日期註解、故事式的理由與「待實測」一節，契約不動）；devlog 改成每天一則。
 
 **AI 被推翻／Judge 擋下的**
@@ -17,6 +39,7 @@
 - A：Judge 指出寫入失敗的計數沒有測試（mutation 抓不到）、一個測試名稱寫「canceled」卻沒測取消、build 註解把 OkHttp 的 log tag 寫錯；使用者決定三項都修，補了 L4b、L6f。
 - A：「選哪個 logger」由 DI 加 `android.util.Log` 決定，兩個 module 的 JVM 測試都測不到，留給模擬器看 logcat。
 - PO 給的測試編號和 RD-data 實際用的撞號，改成照程式碼重新編號，`:app` 用 L7–L9。
+- PO 給手動驗證的 URL 結尾多了 `/`，fault 比對是完全相符，會對不上；RD-data 照實際請求改掉。
 
 **決定**
 - fault injection 的狀態碼注入掛在 application interceptor，接在 RetryInterceptor 後面，而且不呼叫 `proceed()`。理由：PokéAPI 回 `max-age=86400`，cache 命中時 network interceptor 根本不會被呼叫。
@@ -24,13 +47,25 @@
 - B 的低嚴重度 3 項（接線順序沒有測試、兩個 fake sleeper 重複約 5 行、寫 2xx 會回空 body）不處理。
 - sync log：由 Gradle property `syncLog` 控制（debug 預設開、release 預設關，`-PsyncLog=true` 可以打開 release）；OkHttp 的逐筆 log 也改由它控制。`:app` 的 low 2 項（L9 只測 Success、logger 選擇沒有自動化測試）不補。
 - devlog 改成每天一則，只當索引；細節在 commit 和 spec。
+- 補抓回來的 Pikachu 排在 Electric 第一個，但落在左邊畫面外。RD-app 用 `pm clear` 跑了 3 次第一次 sync（都是 `Success ok=303`，18–21 秒），每一列最左邊都是 id 最小的那隻，所以第一次 sync 不會發生，「首次 sync 也會」的推測不成立。其中 1 次垂直列表停在往下捲一點的位置，推測是同一個依 key 保持位置的機制 [待確認]。使用者決定不修，寫進 NOTES 第 5 題和 spec backlog。
 
 **下一步**
-- RD-app：沒有工作。
-- RD-data：兩邊都 push 後在模擬器手動驗證 sync log 和 fault injection（503 → retry exhausted → PartialFailure；拿掉後只重抓那一隻）。
-- PO：手動驗證結果寫進 NOTES 第 4 題；README 截圖後 commit；更新 HANDOVER。
+- PO：README 截圖後 commit；更新 HANDOVER；交件前重算 NOTES 第 6 題的時間。
+
+</details>
 
 ## 2026-11-27（repository、`:data` Hilt binding、Hilt＋Navigation 整合）
+
+**時間**：agent 約 6.6h
+
+- `:data` 和 `:app` 都完成並接上 Hilt＋Navigation，app 第一次能在模擬器上完整跑起來。
+- 模擬器抓到兩個測試抓不到的 bug（連點返回變白畫面、冷啟動閃「暫時無法載入」），都修了。
+- Judge 抓到 AI 憑印象假設函式庫行為兩次（`fullBindingGraphValidation`、OkHttp `Cache.delete()`）。
+- 手動驗證：kill 後續抓、全部抓完再開不發請求、cache eviction，都通過。
+- 追加：網路恢復自動補抓、Snackbar 等列表出來才顯示、Compose UI 測試 U1–U5。
+
+<details>
+<summary>細節</summary>
 
 **花了多久**：09:35–23:23，中間有中斷；各階段的起訖時間見下方細節。
 
@@ -46,8 +81,6 @@
 - 截圖沒拍到 Snackbar 就被當成 bug；逐格看錄影才確認有出現。AI 接受了「1fps 剛好漏掉」的解釋，PO 拿 4 秒的 duration 對照才發現算不通。
 
 **人決定的**：寫入失敗只記 log；點還沒載入的 Evolves from 跳 Snackbar；每日更新（B）只寫設計、不實作；超出預算也把網路恢復補抓和效能量測做完；停止在模擬器上追效能。完整清單見下方「決定」。
-
-### 細節
 
 **時間**：RD-app Hilt＋Navigation 整合 10:34–12:16（含模擬器驗證與修正輪）。RD-data R 段 09:35–09:47（Do 寫檔約 3 分鐘），修正輪 09:50–09:57。RD-data H 段 10:1x–10:2x，H2b 修正 10:24–10:27。
 
@@ -199,7 +232,19 @@
 - RD-data：沒有 Do。
 - PO：模擬器排隊 rd-app 先、rd-data 後；人審完 NOTES 後和 devlog、spec 一起 commit；README 截圖後 commit；更新 HANDOVER。
 
+</details>
+
 ## 2026-11-26（一面、範圍議定、契約凍結）
+
+**時間**：agent 約 2.2h；面談前的設計討論另外約 1.4h agent 時間（11/18–11/24）
+
+- 第一次技術面談議定範圍，五輪模組契約全部凍結，寫成 ADR 0001–0007。
+- Phase 0 骨架和整個 `:domain` 完成；兩個 RD 平行做完 mapper、DB、retry、sync、VM 和兩個畫面，★ 10 個測試全過。
+- 推翻 AI 的 11 個提議，例如預先建好 type 列、重試只做在 sync 裡、中斷後整輪重來。
+- Judge 抓到契約本身的問題：sync 結果在 VM 建立前就送出會遺失，改成 `StateFlow` 狀態。
+
+<details>
+<summary>細節</summary>
 
 **花了多久**：面談前的設計約 4.9h（11/18–11/24），面談後五輪契約約 1.6h，Phase 0 加上 RD 平行實作約 3.5h（17:40–21:26）。算法和限制見下方「時間分配」。
 
@@ -213,8 +258,6 @@
 - Judge 抓到契約本身的問題：sync 結果用 `SharedFlow(replay = 0)` 發送，離線冷啟動時會在 VM 建立前遺失。AI 先提 `replay = 1`，我認為只是 workaround；最後改成 `StateFlow` 狀態，「顯示過了沒」留在 VM。
 
 **人決定的**：見 ADR 0001–0007。
-
-### 細節
 
 **時間**：Phase 0a：18:04–18:09（Do 約 3 分鐘、Judge 約 1.5 分鐘）。Phase 0b：18:12–18:36（含契約修訂與兩輪 Judge）。
 
@@ -350,3 +393,5 @@
 - 檢查點二（第 3 天結束）：★ 10 個全過（S1、S2 在 `2cb099a`）。
 - 合併後的 main（`0f5e1bf`）：`assembleDebug` 與三個 module 的 JVM 測試 61 個全過（domain 5、data 47、app 9；29s，`--rerun-tasks`）。
 - 估時：面談時講約 18.5h，範圍調整後約 17h。實際分配見本段開頭的「時間分配」。
+
+</details>

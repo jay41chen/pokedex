@@ -72,11 +72,12 @@ The cost is one more table, one more join on read, and `pendingIds()` checking t
 
 "Minimize duplicate requests, and continue after an unexpected interruption." When this breaks, nothing on screen shows it. The app would just send requests it didn't need, or keep a half-written Pokémon that never gets fetched again, and the list would look the same either way. It also depends on three things holding together across sync, the DAO and the SQL: `pendingIds()` alone decides what to fetch, each write is one transaction, and upserts never delete rows. The JVM sync tests use a fake `SyncStore`, so they can prove the logic but can't kill a real process in the middle of a sync.
 
-So I tested the real thing on an emulator, using the OkHttp log as evidence:
+So I tested the real thing on an emulator, using the OkHttp log and, later, a debug-only `PokedexSync` log of each sync round as evidence:
 
 - Killing the app mid-sync. After ids 1–6 were stored, I killed the process and reopened the app. The first requests were 7, 8, 9, 11, 10: no list call and no repeat of 1–6. `adb shell am kill` turned out to do nothing to an app that had just gone to the background (the pid was the same afterwards), so I used `kill -9`. Without checking the pid, the test would have "passed" without testing anything.
 - Reopening after sync had finished: the new process made zero requests.
 - Making sure a bad response doesn't stick. A debug-only interceptor replaced the `/pokemon/25` response with `{}`. The log showed a permanent failure, the OkHttp cache journal showed that entry removed, and Pikachu was missing from Electric. After I removed the fault and went back to the app, it requested only `/pokemon/25` and its image, and Pikachu was back under Electric.
+- A temporary failure that never recovers. With the debug interceptor returning 503 for `/pokemon/25`, the log showed three retries, then `retry exhausted`, and the round ended as `PartialFailure` with 302 of 303 items stored. After I removed the fault and went back to the app, the next round found exactly one detail missing, requested only `/pokemon/25`, and ended as `Success` with one item stored.
 - Instrumented Room tests (B1–B5) check `pendingIds()` and that a write failing halfway leaves no row behind.
 - From the log of one first launch: at most 5 requests were in flight, the same as the worker count. There were 315 responses, all 200, with no 429 or 5xx. Median latency was 260 ms, p90 800 ms, and the slowest was 9.2 s (the list call). That run also went to the background and had faults injected, so it doesn't give a clean total time.
 
@@ -108,7 +109,10 @@ Assumptions I made without an answer:
 - Cold start is slow, and rotating shows a brief black screen on the emulator. A release build does it too. Median of 3 runs, debug vs release: cold start 10.9 s vs 8.5 s, black screen on rotation 1.75 s vs 0.75 s. The host was saturated (load 5–13.5 on 8 cores) and system processes were dropping frames as well, so I think most of it is my laptop, not the app. A later run with the load at 3–5 got the debug cold start down to 1.9–2.1 s, which backs that up. The release build had no R8, and I haven't tried a real device.
 - On that slow cold start, the offline Snackbar is visible for only about 2 of its 4 seconds. Material3's `SnackbarHost` starts its `delay(4000)` as soon as the data appears, and the delay keeps counting while the main thread is stalled (material3 1.4.0, `SnackbarHost.kt`). I kept `Short` because the stall points at my machine.
 - Some UI behavior is only checked by hand: moving between screens and animations. Compose UI tests (U1–U6) cover what JVM tests can't see: the Snackbars, the detail screen while species is loading, with no pre-evolution, or with an empty description, a tap on the Poké Ball capturing without opening the detail screen, and the Pocket scrolling back to a new capture but not moving when one is released. Testing the real navigation graph would need the Hilt and navigation testing libraries I chose not to add. The UI tests are also slow on this emulator (20–30 seconds per detail test), and one failed in teardown once and passed on rerun.
-- Two small known issues. If two captures land at exactly the wrong moment, the list might not scroll back to the newest card (I couldn't reproduce it at 0.2–0.7 s apart). Description cleanup ignores Unicode spaces such as NBSP (I found none in the data I checked).
+- Small known issues:
+  - Lists keep their scroll position by item key, so rows don't jump while data arrives. The cost: when a Pokémon fetched on a later retry belongs first in its type row, it lands just off the left edge, and you have to scroll left to see it. In 3 fresh first syncs it never happened. The fix would be to keep a row pinned to its start when it was already there. I left it because it only showed up after a retry.
+  - If two captures land at exactly the wrong moment, the Pocket might not scroll back to the newest card (I couldn't reproduce it at 0.2–0.7 s apart).
+  - Description cleanup ignores Unicode spaces such as NBSP (I found none in the data I checked).
 
 With one more day, I'd measure an R8 release build on a real device, add a baseline profile if the stall turns out to be the app's, and then add navigation tests.
 
@@ -118,12 +122,12 @@ Estimate: about 18.5 hours in our discussion, about 17 after we cut scope. That 
 
 Actual: I can't give an honest number for my own hours. I built this with AI agents: three Claude Code sessions in parallel (a PO session and two developer sessions in separate git worktrees), each handing work to sub-agents. I checked in between other things to read reports and make decisions. For much of the elapsed time the agents were either running or waiting for me, so a stopwatch or the calendar would overstate my effort, and counting only my focused minutes would leave out the reading I did away from the keyboard. Here is what the session logs can measure:
 
-| Measure (from 26 Nov, when implementation started) | Value |
+| Measure (26–30 Nov, implementation) | Value |
 | --- | --- |
-| Time at least one agent was working (parallel sessions counted once) | ~8.4 h |
-| Agent time summed over sessions and sub-agents | ~11.2 h |
-| Messages I typed | 262, plus 6 multiple-choice answers |
-| Messages the agent sessions sent each other (reports, queueing the emulator and Gradle) | 343 |
+| Time at least one agent was working (parallel sessions counted once) | ~9.9 h |
+| Agent time summed over sessions | ~12.4 h |
+| Messages I typed | about 320 |
+| Messages the agent sessions sent each other (reports, queueing the emulator and Gradle) | about 430 |
 
 Before the interview there was one design discussion session: 211 messages from me and about 1.4 hours of agent time. Most of that time was me reading and thinking, which the logs can't capture.
 

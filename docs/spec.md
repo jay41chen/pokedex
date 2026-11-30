@@ -536,3 +536,4 @@ R1–R7 守 repository 讀取 SQL 的 JOIN 與排序。F1–F5（fault injection
 | 點不可點的 Evolves from 時提示「資料還在載入，稍後再試」 | 已做 | 見「畫面」詳細頁狀態表 |
 | list 永久性失敗時提示使用者 | backlog | 目前照「永久性失敗不影響結果」，本輪為 `Success`，首頁空白且沒有提示；PokéAPI 靜態託管、URL 固定，機率低。要提示需在 `SyncResult` 加值（改契約） |
 | flavor\_text 的 Unicode 空白（NBSP U+00A0、`\u000B` 等） | backlog（known issue） | 正規化只處理空白、`\t`、`\r`、`\n`、`\f`，其他 Unicode 空白原樣保留。抽查 6 隻的第一筆英文描述都沒有這些字元，最壞只是畫面上多一格空白。要做時用 `Char.isWhitespace()` 逐字判斷，不用 regex 的 `(?U)`，JVM 與 Android（ICU）行為可能不同 [待確認] |
+| 補抓的項目排在列首時捲到畫面內 | backlog（known issue） | 列依 key 保持捲動位置；補抓回來的項目排在第一個時會落在左邊畫面外。第一次 sync 實測 3 次都沒發生。要做時改成「原本停在開頭就繼續停在開頭」，捲到中段時照舊依 key |
