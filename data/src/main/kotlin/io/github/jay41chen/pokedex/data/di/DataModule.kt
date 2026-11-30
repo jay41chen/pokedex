@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -50,6 +51,9 @@ import retrofit2.create
 
 // [待確認] Bounds a call including all retries; the value is a guess.
 internal const val CALL_TIMEOUT_SECONDS = 60L
+
+/** Per-host cap raised to the global cap, so that only WorkerPool limits sync concurrency. */
+internal fun syncDispatcher(): Dispatcher = Dispatcher().apply { maxRequestsPerHost = maxRequests }
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -89,6 +93,11 @@ internal object DataModule {
                 faults.network.forEach { addNetworkInterceptor(it) }
             }
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            // Concurrency toward PokéAPI is set by DefaultSyncRepository.WORKER_COUNT (WorkerPool);
+            // the per-host cap is raised so OkHttp does not limit it a second time.
+            // The same client serves Coil, so image hosts get the raised per-host cap too;
+            // images load only for visible tiles, so this is accepted.
+            .dispatcher(syncDispatcher())
             .build()
 
     @Provides

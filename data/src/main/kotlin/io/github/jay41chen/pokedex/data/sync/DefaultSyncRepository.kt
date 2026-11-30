@@ -17,8 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource as MonotonicTimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -152,17 +150,9 @@ internal class DefaultSyncRepository(
             logger.info { "round=$round pending detail=${pending.detailIds.size} species=${pending.speciesIds.size}" }
         }
 
-        val queue = Channel<Job>(Channel.UNLIMITED)
-        pending.detailIds.forEach { queue.trySend(Job.Detail(it)) }
-        pending.speciesIds.forEach { queue.trySend(Job.Species(it)) }
-        queue.close()
-
+        val jobs: List<Job> = pending.detailIds.map { Job.Detail(it) } + pending.speciesIds.map { Job.Species(it) }
         try {
-            coroutineScope {
-                repeat(WORKER_COUNT) {
-                    launch { for (job in queue) process(round, job, state) }
-                }
-            }
+            WorkerPool(WORKER_COUNT).run(jobs) { process(round, it, state) }
         } catch (_: OfflineAbort) {
             return SyncResult.Offline
         }
@@ -252,7 +242,7 @@ internal class DefaultSyncRepository(
         else -> Kind.Transient
     }
 
-    private companion object {
+    internal companion object {
         const val WORKER_COUNT = 5
     }
 }
