@@ -468,6 +468,11 @@ internal fun interface Sleeper { fun sleep(millis: Long) }   // interceptor 的�
 | I2 | interceptor | JVM | 連續 4 次 503 | 回傳 503，4 次請求 |
 | I3 | interceptor | JVM | 404 | 1 次請求 |
 | I4 | interceptor | JVM | 429 配 `Retry-After` 3 與 30 | 3：等 3 秒重試；30：直接回傳 429 |
+| F1 | fault injection | JVM | `fault_urls.txt` 有寫錯的行（2026-11-30 追加，F1–F5 都是 debug 限定） | 寫錯的行略過，其他行照常解析，不丟例外 |
+| F2 | fault injection | JVM | 某個 URL 設成 `503` | 直接回 503，不呼叫 `proceed()`（不打真的網路） |
+| F3 | fault injection | JVM | 某個 URL 設成 `429:3` | 回 429，帶 `Retry-After: 3` |
+| F4 | fault injection | JVM | 只寫 URL、沒寫狀態碼 | 照舊把 body 換成 `{}` |
+| F5 | fault injection | JVM（fake chain） | Retry 接在 Fault 前面，該 URL 設成 503 | 照 Retry 規則重試，最後回 503 |
 | ★V1 | VM | JVM fake | catalog 空、status `Finished(1, Offline)` | `Empty(offline = true)`，`message == Offline` |
 | V2 | VM | JVM fake | status `Finished(1, Offline)` 產生 message 後送出 `MessageShown`，再讓 catalog 發一次新值 | `message == null` |
 | V3 | VM | JVM fake | VM 建立時 status 已是 `Finished(1, Offline)`（VM 晚於該輪結束才建立） | `message == Offline`，不會漏 |

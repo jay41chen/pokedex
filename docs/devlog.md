@@ -1,5 +1,13 @@
 # Devlog
 
+## 2026-11-30（sync log 與 fault injection 定範圍）
+
+**做了什麼**
+- 使用者和 RD-data 談定範圍，分兩次放行，先 B 後 A；PO 已向使用者本人確認。
+  - B（fault injection 最小版）：`fault_urls.txt` 每行 `<完整 URL> [狀態碼[:retry-after 秒數]]`；有狀態碼的行每次都回該狀態碼，不做計數器和組合劇本（使用者決定）。狀態碼注入改掛 application interceptor，放在 RetryInterceptor 之後、不呼叫 `proceed()`，原因是 network interceptor 在 cache 命中時不會被呼叫。只寫 URL 的行照舊換 body。release 不變。
+  - A（sync log）：tag 統一為 `PokedexSync`；`DataLogger.info { }`，DI 依 `BuildConfig.SYNC_LOG` 選實作，值來自 Gradle property `syncLog`（debug 預設開、release 預設關）；每輪印 start／end（end 放 finally）與 retry，retry 不帶 round 編號（OkHttp 層不知道自己屬於哪一輪）。`:app` 的 trigger log 之後轉給 RD-app。
+- PO：spec 測試清單加 F1–F5（B）。L 系列等 A 放行時再加。使用者已放行 B，RD-data 進行中。
+
 ## 2026-11-30（U6：Pocket 捲動 UI 測試）
 
 **時間**：RD-app 11:32–11:46（含補 low 與複審）。
