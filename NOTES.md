@@ -21,38 +21,7 @@ The AI also got its own work wrong at times. These are the ones review caught:
 
 ## 2. Data model
 
-One table per API resource, plus one for captures:
-
-```mermaid
-erDiagram
-  pokemon ||--o| pokemon_detail : "has detail"
-  pokemon_detail ||--|{ pokemon_type : "has types"
-  pokemon ||--o| pokemon_species : "has species"
-  pokemon ||--o{ capture : "captured as (RESTRICT)"
-  pokemon {
-    int id PK
-    string name
-  }
-  pokemon_detail {
-    int pokemon_id PK
-    string image_url
-  }
-  pokemon_type {
-    int pokemon_id PK
-    int slot PK
-    string type_name
-  }
-  pokemon_species {
-    int pokemon_id PK
-    int evolves_from_id
-    string description
-  }
-  capture {
-    string id PK
-    int pokemon_id FK
-    long captured_at
-  }
-```
+One table per API resource, plus one for captures. The diagram, with notes on each column, is in [ADR 0005](docs/design/0005-table-split-and-write-semantics.md).
 
 - `pokemon` comes from the list call. `/pokemon/{id}` fills `pokemon_detail` and `pokemon_type` in one transaction. Types get their own table because a Pokémon has one or two of them and the home screen groups by type. `/pokemon-species/{id}` fills `pokemon_species`, and `capture` rows come from the user.
 - A capture has a UUID key, so the same species can be captured any number of times. Captures are ordered by `captured_at DESC, rowid DESC`.
@@ -124,10 +93,11 @@ Actual: I can't give an honest number for my own hours. I built this with AI age
 
 | Measure (26–30 Nov, implementation) | Value |
 | --- | --- |
-| Time at least one agent was working (parallel sessions counted once) | ~9.9 h |
-| Agent time summed over sessions | ~12.4 h |
+| Time with at least one session working (overlaps counted once) | ~9.9 h |
 | Messages I typed | about 320 |
 | Messages the agent sessions sent each other (reports, queueing the emulator and Gradle) | about 430 |
+
+The 9.9 hours already include all three sessions. Adding up each session's time on its own gives about 12.4 hours, because hours when two sessions ran at once count twice. That is roughly what the same work would have taken one session working alone, so running in parallel saved about 2.5 hours.
 
 Before the interview there was one design discussion session: 211 messages from me and about 1.4 hours of agent time. Most of that time was me reading and thinking, which the logs can't capture.
 

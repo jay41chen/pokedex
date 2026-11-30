@@ -21,12 +21,7 @@
 
 ## Module
 
-```mermaid
-graph LR
-  app[":app<br/>Compose UI、ViewModel、Hilt 接線"] --> domain[":domain<br/>model、repository 介面、use case"]
-  data[":data<br/>Room、Retrofit/OkHttp、sync"] --> domain
-  app -. "只有 Hilt module" .-> data
-```
+`:app`（Compose UI、ViewModel、Hilt 接線）和 `:data`（Room、Retrofit/OkHttp、sync）都依賴 `:domain`（model、repository 介面、use case）。分層圖在 [ADR 0001](docs/design/0001-module-split-and-layering.md)（英文）。
 
 - `:domain` 是純 Kotlin，不依賴 Android。
 - Android 元件 → ViewModel → use case → repository，沒有例外。`:app` 只有 Hilt module 可以 import `:data`。

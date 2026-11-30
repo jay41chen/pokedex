@@ -21,12 +21,7 @@ Requirements: JDK 17+, Android SDK (compileSdk 37, minSdk 26). Android Studio wi
 
 ## Modules
 
-```mermaid
-graph LR
-  app[":app<br/>Compose UI, ViewModels, Hilt wiring"] --> domain[":domain<br/>models, repository interfaces, use cases"]
-  data[":data<br/>Room, Retrofit/OkHttp, sync"] --> domain
-  app -. "Hilt modules only" .-> data
-```
+`:app` (Compose UI, ViewModels, Hilt wiring) and `:data` (Room, Retrofit/OkHttp, sync) both depend on `:domain` (models, repository interfaces, use cases). The layer diagram is in [ADR 0001](docs/design/0001-module-split-and-layering.md).
 
 - `:domain` is pure Kotlin with no Android dependency.
 - Android components → ViewModel → use case → repository, with no exceptions. Only `:app`'s Hilt modules may import `:data`.
