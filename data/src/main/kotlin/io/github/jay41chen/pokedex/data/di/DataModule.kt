@@ -49,7 +49,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
 
-// [待確認] Bounds a call including all retries; the value is a guess.
+// Caps one call including retries (4 attempts, up to ~10 s of backoff, 15 s with Retry-After);
+// the last attempt can be cut short. Chosen by judgment, not measured.
 internal const val CALL_TIMEOUT_SECONDS = 60L
 
 /** Per-host cap raised to the global cap, so that only WorkerPool limits sync concurrency. */
@@ -68,7 +69,7 @@ internal object DataModule {
     @Singleton
     fun dataLogger(): DataLogger = if (BuildConfig.SYNC_LOG) AndroidDataLogger else WarnOnlyDataLogger
 
-    // [待確認] The cache size (20 MB) is a guess.
+    // 20 MB is not measured; the catalog data is in Room, so this cache only saves re-downloads.
     @Provides
     @Singleton
     fun httpCache(@ApplicationContext context: Context): Cache =

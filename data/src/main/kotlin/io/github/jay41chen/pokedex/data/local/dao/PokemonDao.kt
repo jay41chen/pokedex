@@ -31,7 +31,7 @@ internal data class DetailRow(
 
 @Dao
 internal interface PokemonDao {
-    // ORDER BY is not required by the contract (ObserveTypeSections sorts); kept for stable output. [待確認]
+    // GroupByType sorts again; ORDER BY only keeps the raw query output deterministic.
     @Transaction
     @Query(
         "SELECT p.id AS id, p.name AS name, d.image_url AS image_url " +

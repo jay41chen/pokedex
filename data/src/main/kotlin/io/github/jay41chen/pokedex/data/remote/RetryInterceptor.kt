@@ -50,7 +50,7 @@ internal class RetryInterceptor(
                 val seconds = response.header("Retry-After")?.toLongOrNull()?.takeIf { it >= 0 }
                 when {
                     seconds == null -> {
-                        // [待確認] 缺 Retry-After、非整數或負數時照一般退避，spec 未規定
+                        // Missing, non-integer or negative Retry-After: fall back to the normal backoff.
                         backoffMillis(attempt).also { ms ->
                             logger.info { "retry url=$url attempt=${attempt + 1} status=$code waitMs=$ms" }
                         }

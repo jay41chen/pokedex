@@ -33,8 +33,8 @@ internal class PokemonRepositoryImpl(
             val card = toCard(PokemonEntity(row.id, row.name), PokemonDetailEntity(row.id, row.imageUrl))
             val species = row.speciesPokemonId?.let { speciesId ->
                 val evolvesFromId = row.evolvesFromId
-                // If the previous pokemon is not in the pokemon table, treat it as no previous stage;
-                // the list is always written before species, so this should not happen in practice. [待確認]
+                // Not in the pokemon table means the previous stage is outside Gen 1 (e.g. Pichu for Pikachu);
+                // per spec it is shown as no previous stage.
                 val evolvesFrom = if (evolvesFromId != null && row.evoName != null) {
                     toCard(
                         PokemonEntity(evolvesFromId, row.evoName),
