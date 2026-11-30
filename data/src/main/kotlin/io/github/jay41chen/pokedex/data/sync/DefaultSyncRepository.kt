@@ -12,7 +12,6 @@ import io.github.jay41chen.pokedex.domain.model.SyncResult
 import io.github.jay41chen.pokedex.domain.model.SyncStatus
 import io.github.jay41chen.pokedex.domain.repository.SyncRepository
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource as MonotonicTimeSource
@@ -96,8 +95,6 @@ internal class DefaultSyncRepository(
     private class OfflineAbort : Exception()
 
     private class RoundState {
-        val transientFailure = AtomicBoolean(false)
-        val localWriteFailure = AtomicBoolean(false)
         val ok = AtomicInteger(0)
         val transient = AtomicInteger(0)
         val permanent = AtomicInteger(0)
@@ -156,7 +153,7 @@ internal class DefaultSyncRepository(
         } catch (_: OfflineAbort) {
             return SyncResult.Offline
         }
-        return if (state.transientFailure.get() || state.localWriteFailure.get()) {
+        return if (state.transient.get() > 0 || state.writeFail.get() > 0) {
             SyncResult.PartialFailure
         } else {
             SyncResult.Success
@@ -191,7 +188,6 @@ internal class DefaultSyncRepository(
                 Kind.Offline -> throw OfflineAbort()
                 Kind.Transient -> {
                     logger.warn("round=$round transient url=$url", e)
-                    state.transientFailure.set(true)
                     state.transient.incrementAndGet()
                 }
                 Kind.Permanent -> {
@@ -215,7 +211,6 @@ internal class DefaultSyncRepository(
             throw e
         } catch (e: Exception) {
             logger.warn("round=$round store write failed", e)
-            state.localWriteFailure.set(true)
             state.writeFail.incrementAndGet()
         }
     }
