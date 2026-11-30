@@ -37,9 +37,9 @@ internal class DefaultSyncRepository(
     override val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     override fun requestSync() {
-        // Switch to Running atomically, so two simultaneous calls start only one round (spec round 4b).
-        // Same as a synchronized read-check-write, without a lock; the lambda may run more than once, so it stays pure.
-        val before = _status.getAndUpdate { if (it == SyncStatus.Running) it else SyncStatus.Running }
+        // Set Running atomically and look at the old value, so two simultaneous calls start only one round (spec round 4b).
+        // Writing Running over Running changes nothing (StateFlow skips equal values); the old value tells us whether a round was already running.
+        val before = _status.getAndUpdate { SyncStatus.Running }
         if (before == SyncStatus.Running) return // a round is already running: ignore this call
 
         val round = ((before as? SyncStatus.Finished)?.round ?: 0L) + 1
